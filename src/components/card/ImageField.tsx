@@ -14,8 +14,8 @@ export function ImageField({ label, value, onChange }: { label: string; value: s
       {value ? (
         <div className="flex items-center gap-3 rounded-lg border border-border p-2">
           <img src={value} alt="" className="h-14 w-20 rounded-md object-cover" />
-          <span className="flex-1 text-xs text-muted">Image attached</span>
-          <button type="button" onClick={() => onChange(null)} className="rounded-lg p-2 text-muted hover:bg-danger/10 hover:text-danger" aria-label={`Remove ${label.toLowerCase()}`}>
+          <span className="min-w-0 flex-1 text-xs text-muted">Image attached</span>
+          <button type="button" onClick={() => onChange(null)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger coarse:h-11 coarse:w-11" aria-label={`Remove ${label.toLowerCase()}`}>
             <Trash2 className="h-4 w-4" />
           </button>
         </div>

@@ -7,7 +7,8 @@ import { logReview, setCardFlag } from '@/db/repo';
 import { usePreferences } from '@/state/preferences';
 import { cn, shuffle } from '@/lib/utils';
 import type { Flashcard } from '@/types';
-import { CardFace, Explanation, HintBox, ModeProgress } from './CardFace';
+import { CARD_MIN_H, CardFace, Explanation, HintBox, ModeProgress, StickyActions } from './CardFace';
+import { useSwipe } from './useSwipe';
 import { useStudyKeys } from './useStudyKeys';
 import type { ModeProps } from './types';
 
@@ -71,6 +72,8 @@ export function ClassicMode({ cards, sessionId, onComplete }: ModeProps) {
     else if (Object.keys(map).length >= order.length) finishWith(map);
   };
 
+  const swipe = useSwipe({ onSwipeLeft: () => go(1), onSwipeRight: () => go(-1), animate: !reducedMotion });
+
   useStudyKeys((e) => {
     if (!card) return;
     const k = e.key.toLowerCase();
@@ -91,7 +94,7 @@ export function ClassicMode({ cards, sessionId, onComplete }: ModeProps) {
   const back = reversed ? { label: 'Question', text: card.question, image: card.questionImage } : { label: 'Answer', text: card.answer, image: card.answerImage };
 
   const assessed = Object.keys(assess).length;
-  const faceClass = 'flex min-h-[260px] flex-col items-center justify-center px-5 py-8 sm:min-h-[320px] sm:px-10';
+  const faceClass = cn('flex flex-col items-center justify-center px-5 py-6 sm:px-10 sm:py-8', CARD_MIN_H);
   const cardLabel = flipped ? `${back.label} side. Activate to show the ${front.label.toLowerCase()}.` : `${front.label} side. Activate to reveal the ${back.label.toLowerCase()}.`;
 
   const onCardKey = (e: React.KeyboardEvent) => {
@@ -113,18 +116,25 @@ export function ClassicMode({ cards, sessionId, onComplete }: ModeProps) {
         }
       />
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Button size="sm" variant={shuffled ? 'soft' : 'outline'} icon={<Shuffle className="h-3.5 w-3.5" />} onClick={toggleShuffle} aria-pressed={shuffled}>
-          Shuffle
+      {/* Secondary options: icon-only on phones so they don't crowd the card. */}
+      <div className="mb-3 flex items-center gap-2" role="toolbar" aria-label="Card options">
+        <Button size="sm" variant={shuffled ? 'soft' : 'outline'} icon={<Shuffle className="h-3.5 w-3.5" />} onClick={toggleShuffle} aria-pressed={shuffled} aria-label="Shuffle" title="Shuffle">
+          <span className="hidden sm:inline">Shuffle</span>
         </Button>
-        <Button size="sm" variant={reversed ? 'soft' : 'outline'} icon={<ArrowLeftRight className="h-3.5 w-3.5" />} onClick={() => setReversed((r) => !r)} aria-pressed={reversed}>
-          Answer first
+        <Button size="sm" variant={reversed ? 'soft' : 'outline'} icon={<ArrowLeftRight className="h-3.5 w-3.5" />} onClick={() => setReversed((r) => !r)} aria-pressed={reversed} aria-label="Answer first" title="Show the answer side first">
+          <span className="hidden sm:inline">Answer first</span>
         </Button>
-        <Button size="sm" variant={flags[card.id] ? 'soft' : 'outline'} icon={<Flag className="h-3.5 w-3.5" />} onClick={toggleFlag} aria-pressed={!!flags[card.id]}>
-          {flags[card.id] ? 'Marked for revision' : 'Mark for revision'}
+        <Button size="sm" variant={flags[card.id] ? 'soft' : 'outline'} icon={<Flag className="h-3.5 w-3.5" />} onClick={toggleFlag} aria-pressed={!!flags[card.id]} aria-label="Mark for revision" title="Mark for revision">
+          <span className="hidden sm:inline">{flags[card.id] ? 'Marked' : 'Mark'}</span>
         </Button>
+        {card.hint && !showHint && (
+          <Button variant="ghost" size="sm" icon={<Lightbulb className="h-4 w-4" />} onClick={() => setShowHint(true)} className="ml-auto">
+            Hint
+          </Button>
+        )}
       </div>
 
+      <div {...swipe.handlers} style={swipe.style}>
       {reducedMotion ? (
         <div role="button" tabIndex={0} aria-label={cardLabel} onClick={flip} onKeyDown={onCardKey} className="panel cursor-pointer select-none">
           <AnimatePresence mode="wait" initial={false}>
@@ -153,39 +163,35 @@ export function ClassicMode({ cards, sessionId, onComplete }: ModeProps) {
           </div>
         </div>
       )}
+      </div>
+      <p className="mt-2 text-center text-xs text-muted coarse:block hidden">Tap the card to flip · swipe to move between cards</p>
 
       {showHint && card.hint && <HintBox text={card.hint} />}
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <StickyActions>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="icon" onClick={() => go(-1)} disabled={index === 0} aria-label="Previous card">
+          <Button variant="outline" size="icon" onClick={() => go(-1)} disabled={index === 0} aria-label="Previous card" className={cn('h-12 w-12 coarse:h-12 coarse:w-12', flipped && 'max-sm:hidden')}>
             <ChevronLeft className="h-5 w-5" />
           </Button>
-          <Button variant="outline" size="icon" onClick={() => go(1)} disabled={index >= order.length - 1} aria-label="Next card">
-            <ChevronRight className="h-5 w-5" />
-          </Button>
-          {card.hint && !showHint && (
-            <Button variant="ghost" size="sm" icon={<Lightbulb className="h-4 w-4" />} onClick={() => setShowHint(true)}>
-              Hint
+          {flipped ? (
+            <div className="grid flex-1 grid-cols-2 gap-2" role="group" aria-label="How did you do?">
+              <Button variant="outline" size="lg" icon={<RotateCcw className="hidden h-4 w-4 sm:block" />} onClick={() => rate(false)} className="px-2">
+                Still learning
+              </Button>
+              <Button variant="primary" size="lg" icon={<Check className="hidden h-4 w-4 sm:block" />} onClick={() => rate(true)} className="px-2">
+                Got it
+              </Button>
+            </div>
+          ) : (
+            <Button size="lg" onClick={flip} className="flex-1">
+              Show {back.label.toLowerCase()}
             </Button>
           )}
-        </div>
-
-        {flipped ? (
-          <div className="flex flex-1 flex-wrap justify-end gap-2" aria-label="How did you do?">
-            <Button variant="outline" icon={<RotateCcw className="h-4 w-4" />} onClick={() => rate(false)} className="min-w-[140px]">
-              Still learning
-            </Button>
-            <Button variant="primary" icon={<Check className="h-4 w-4" />} onClick={() => rate(true)} className="min-w-[140px]">
-              Got it
-            </Button>
-          </div>
-        ) : (
-          <Button onClick={flip} className="min-w-[160px]">
-            Show {back.label.toLowerCase()}
+          <Button variant="outline" size="icon" onClick={() => go(1)} disabled={index >= order.length - 1} aria-label="Next card" className={cn('h-12 w-12 coarse:h-12 coarse:w-12', flipped && 'max-sm:hidden')}>
+            <ChevronRight className="h-5 w-5" />
           </Button>
-        )}
-      </div>
+        </div>
+      </StickyActions>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         {prefs.keyboardShortcuts ? (

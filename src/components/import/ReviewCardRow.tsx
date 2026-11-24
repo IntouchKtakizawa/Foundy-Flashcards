@@ -49,9 +49,9 @@ export function ReviewCardRow({ card, selected, duplicateOfIndex, onSelect, onSa
   };
 
   return (
-    <li className={cn('px-4 py-3', card.status === 'invalid' && 'bg-danger/[0.03]', selected && 'bg-accent-soft/40')}>
+    <li className={cn('px-3 py-3 sm:px-4', card.status === 'invalid' && 'bg-danger/[0.03]', selected && 'bg-accent-soft/40')}>
       <div className="flex items-start gap-3">
-        <div className="pt-0.5">
+        <div className="pt-2 coarse:pt-3.5">
           <Checkbox
             checked={selected}
             onChange={onSelect}
@@ -60,11 +60,24 @@ export function ReviewCardRow({ card, selected, duplicateOfIndex, onSelect, onSa
           />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <div className="flex items-start gap-2">
+          <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted coarse:min-h-11">
             <span className="font-semibold tabular-nums text-fg">#{card.index}</span>
             <span>{card.location}</span>
             {status}
             {card.status === 'duplicate' && <span>{card.duplicateOf === 'existing' ? 'Already in this deck' : duplicateOfIndex ? `Same as #${duplicateOfIndex}` : 'Repeated in this file'}</span>}
+          </div>
+            {/* Actions sit beside the header line so the card text gets the full width on phones. */}
+            {!editing && (
+              <span className="flex shrink-0 items-center gap-1">
+                <Button size="sm" variant={card.status === 'invalid' ? 'soft' : 'ghost'} icon={<Pencil className="h-3.5 w-3.5" />} onClick={startEdit} aria-label={`Edit card ${card.index}`}>
+                  {card.status === 'invalid' ? 'Fix' : <span className="hidden sm:inline">Edit</span>}
+                </Button>
+                <button onClick={onRemove} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger coarse:h-11 coarse:w-11" aria-label={`Remove card ${card.index} from import`}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            )}
           </div>
 
           {card.errors.length > 0 && (
@@ -100,7 +113,7 @@ export function ReviewCardRow({ card, selected, duplicateOfIndex, onSelect, onSa
               </div>
               <div className="flex gap-2">
                 <Button type="submit" size="sm">
-                  Save & revalidate
+                  Save changes
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
                   Cancel
@@ -129,16 +142,6 @@ export function ReviewCardRow({ card, selected, duplicateOfIndex, onSelect, onSa
             </div>
           )}
         </div>
-        {!editing && (
-          <div className="flex shrink-0 items-center gap-1">
-            <Button size="sm" variant={card.status === 'invalid' ? 'soft' : 'ghost'} icon={<Pencil className="h-3.5 w-3.5" />} onClick={startEdit} aria-label={`Edit card ${card.index}`}>
-              <span className="hidden sm:inline">{card.status === 'invalid' ? 'Fix' : 'Edit'}</span>
-            </Button>
-            <button onClick={onRemove} className="rounded-lg p-2 text-muted hover:bg-danger/10 hover:text-danger" aria-label={`Remove card ${card.index} from import`}>
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
       </div>
     </li>
   );

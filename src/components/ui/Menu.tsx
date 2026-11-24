@@ -27,7 +27,8 @@ export function Menu({ trigger, items, label, align = 'end' }: { trigger: (props
     const r = btnRef.current.getBoundingClientRect();
     const width = 208;
     const left = align === 'end' ? Math.max(8, r.right - width) : Math.min(window.innerWidth - width - 8, r.left);
-    const estimatedHeight = items.length * 38 + 12;
+    const itemHeight = window.matchMedia?.('(pointer: coarse)').matches ? 46 : 38;
+    const estimatedHeight = items.length * itemHeight + 12;
     const top = r.bottom + estimatedHeight + 8 > window.innerHeight ? Math.max(8, r.top - estimatedHeight - 4) : r.bottom + 4;
     setPos({ top, left });
   }, [open, align, items.length]);
@@ -91,7 +92,7 @@ export function Menu({ trigger, items, label, align = 'end' }: { trigger: (props
             aria-label={label}
             onKeyDown={onKeyDown}
             style={{ top: pos.top, left: pos.left }}
-            className="fixed z-[65] w-52 rounded-xl border border-border bg-elevated p-1 shadow-pop"
+            className="fixed z-[65] max-h-[70dvh] w-52 overflow-y-auto rounded-xl border border-border bg-elevated p-1 shadow-pop"
           >
             {items.map((item) => (
               <div key={item.label}>
@@ -104,7 +105,7 @@ export function Menu({ trigger, items, label, align = 'end' }: { trigger: (props
                     item.onSelect();
                   }}
                   className={cn(
-                    'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm outline-none transition-colors disabled:opacity-40',
+                    'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm outline-none transition-colors disabled:opacity-40 coarse:min-h-11',
                     item.danger ? 'text-danger hover:bg-danger/10 focus:bg-danger/10' : 'hover:bg-subtle focus:bg-subtle',
                   )}
                 >

@@ -6,7 +6,7 @@ import { logReview } from '@/db/repo';
 import { compareAnswer, type CompareResult } from '@/lib/study/answerCompare';
 import { cn } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
-import { CardFace, Explanation, HintBox, ModeProgress } from './CardFace';
+import { CardFace, Explanation, HintBox, ModeProgress, StickyActions } from './CardFace';
 import type { ModeProps } from './types';
 
 interface Outcome {
@@ -68,7 +68,7 @@ export function WrittenMode({ cards, sessionId, onComplete }: ModeProps) {
     <div>
       <ModeProgress current={index} total={cards.length} right={<span>{[...results.current.values()].filter(Boolean).length} correct so far</span>} />
 
-      <div className="panel flex min-h-[200px] flex-col items-center justify-center px-5 py-8 sm:px-10">
+      <div className="panel flex min-h-[min(200px,35dvh)] flex-col items-center justify-center px-5 py-6 sm:px-10 sm:py-8">
         <CardFace label="Question" text={card.question} image={card.questionImage} />
         {showHint && card.hint && <HintBox text={card.hint} />}
       </div>
@@ -87,7 +87,7 @@ export function WrittenMode({ cards, sessionId, onComplete }: ModeProps) {
           autoCapitalize="off"
           spellCheck={false}
           placeholder="Type your answer and press Enter"
-          className="input-base h-12 flex-1 text-base"
+          className="input-base h-12 flex-1 text-base sm:text-base"
         />
         {!outcome && (
           <div className="flex gap-2">
@@ -129,23 +129,27 @@ export function WrittenMode({ cards, sessionId, onComplete }: ModeProps) {
             </div>
             <Explanation text={card.explanation} />
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-              {outcome.correct ? (
-                <Button variant="ghost" size="sm" onClick={() => setOutcome({ ...outcome, correct: false, overridden: true })}>
-                  Mark incorrect
-                </Button>
-              ) : (
-                <Button variant="ghost" size="sm" onClick={() => setOutcome({ ...outcome, correct: true, overridden: true })}>
-                  I was right
-                </Button>
-              )}
-              <Button ref={continueRef} onClick={next}>
-                {index + 1 >= cards.length ? 'Finish' : 'Continue'}
-              </Button>
-            </div>
           </div>
         )}
       </div>
+      {outcome && (
+        <StickyActions>
+          <div className="flex items-center gap-2">
+            {outcome.correct ? (
+              <Button variant="outline" size="lg" onClick={() => setOutcome({ ...outcome, correct: false, overridden: true })}>
+                Mark incorrect
+              </Button>
+            ) : (
+              <Button variant="outline" size="lg" onClick={() => setOutcome({ ...outcome, correct: true, overridden: true })}>
+                I was right
+              </Button>
+            )}
+            <Button ref={continueRef} size="lg" className="flex-1" onClick={next}>
+              {index + 1 >= cards.length ? 'Finish' : 'Continue'}
+            </Button>
+          </div>
+        </StickyActions>
+      )}
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         <p className="flex max-w-lg items-start gap-1.5 text-xs text-muted">

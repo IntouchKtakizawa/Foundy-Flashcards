@@ -3,7 +3,7 @@
  * environment variables (e.g. `VITE_DEVFOUNDY_URL=https://… npm run build`).
  */
 export const APP_NAME = 'Foundy Flashcards';
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 export const APP_TAGLINE = 'Learn smarter. Remember longer.';
 export const DEVELOPER = 'DevFoundy';
 

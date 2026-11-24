@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Brain, Check, GraduationCap, Play } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Badge, EmptyState, PageHeader, SectionTitle, Skeleton, Switch } from '@/components/ui/misc';
+import { Badge, Disclosure, EmptyState, PageHeader, SectionTitle, Skeleton, Switch } from '@/components/ui/misc';
 import { DeckGlyph } from '@/components/deck/deckVisuals';
 import { MODE_META, MODE_ORDER } from '@/components/study/modeMeta';
 import { summariseCards, type DeckSummary } from '@/lib/analytics/stats';
@@ -101,10 +101,10 @@ export function StudyHubPage() {
           description="Create a deck and add cards, or import a document with Foundy QuickImport to get started."
           action={
             <>
-              <Link to="/decks/new" className="inline-flex h-10 items-center rounded-lg bg-accent px-4 text-sm font-medium text-accent-fg hover:bg-accent-strong">
+              <Link to="/decks/new" className="inline-flex h-10 items-center rounded-lg coarse:h-11 bg-accent px-4 text-sm font-medium text-accent-fg hover:bg-accent-strong">
                 Create a deck
               </Link>
-              <Link to="/import" className="inline-flex h-10 items-center rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-subtle">
+              <Link to="/import" className="inline-flex h-10 items-center rounded-lg coarse:h-11 border border-border bg-surface px-4 text-sm font-medium hover:bg-subtle">
                 Import cards
               </Link>
             </>
@@ -114,60 +114,53 @@ export function StudyHubPage() {
     );
   }
 
+  const hint = !selected.size
+    ? 'Choose at least one deck.'
+    : !studyable
+      ? flaggedOnly
+        ? 'No marked cards in these decks.'
+        : 'The selected decks have no cards yet.'
+      : effectiveMode === 'srs' && selectedDue === 0 && selectedNew === 0
+        ? 'Nothing is due — you can still study ahead.'
+        : null;
+
+  const summaryLine = selected.size
+    ? `${plural(flaggedOnly ? selectedFlagged : selectedTotal, flaggedOnly ? 'marked card' : 'card')} · ${MODE_META[effectiveMode].label}`
+    : MODE_META[effectiveMode].label;
+
   return (
     <div>
-      <PageHeader title="Study" description="Pick one or more decks, choose how you want to practise, and start." />
+      <PageHeader title="Study" description="Choose decks, pick a way to practise, then start." />
 
       {totalDue > 0 && (
-        <section className="panel mb-6 p-4 sm:p-5" aria-labelledby="due-now-title">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-                <Brain className="h-5 w-5" aria-hidden />
-              </span>
-              <div>
-                <h2 id="due-now-title" className="text-sm font-semibold">
-                  Due now
-                </h2>
-                <p className="text-sm text-muted">
-                  {plural(totalDue, 'review')} across {plural(dueDecks.length, 'deck')}.
-                </p>
-              </div>
+        <section className="panel mb-6 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5" aria-labelledby="due-now-title">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <Brain className="h-5 w-5" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <h2 id="due-now-title" className="text-sm font-semibold">
+                {plural(totalDue, 'card')} due today
+              </h2>
+              <p className="truncate text-sm text-muted">
+                {dueDecks.length === 1 ? dueDecks[0].name : `Across ${plural(dueDecks.length, 'deck')}`}
+              </p>
             </div>
-            <Button icon={<Play className="h-4 w-4" />} onClick={() => navigate(studyHref({ deckIds: dueDecks.map((d) => d.id), mode: 'srs' }))}>
-              Review all due
-            </Button>
           </div>
-          <ul className="mt-4 flex flex-wrap gap-2">
-            {dueDecks.slice(0, 8).map((d) => (
-              <li key={d.id}>
-                <Link
-                  to={studyHref({ deckIds: [d.id], mode: 'srs' })}
-                  className="inline-flex items-center gap-2 rounded-lg border border-border bg-bg px-2.5 py-1.5 text-sm hover:border-accent/50"
-                >
-                  <DeckGlyph icon={d.icon} color={d.color} size="sm" />
-                  <span className="max-w-[12rem] truncate font-medium">{d.name}</span>
-                  <Badge tone="accent">{stat(d.id)?.due ?? 0} due</Badge>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <Button size="lg" icon={<Play className="h-4 w-4" />} className="w-full sm:w-auto" onClick={() => navigate(studyHref({ deckIds: dueDecks.map((d) => d.id), mode: 'srs' }))}>
+            Review due cards
+          </Button>
         </section>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-6">
+      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        <div className="min-w-0 space-y-6">
           <section aria-labelledby="pick-decks">
             <SectionTitle
               action={
-                <div className="flex items-center gap-1">
-                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Set(visible.map((d) => d.id)))}>
-                    Select all
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())} disabled={!selected.size}>
-                    Clear
-                  </Button>
-                </div>
+                <Button variant="ghost" size="sm" onClick={() => setSelected(selected.size ? new Set() : new Set(visible.map((d) => d.id)))}>
+                  {selected.size ? 'Clear' : 'Select all'}
+                </Button>
               }
             >
               <span id="pick-decks">1. Choose decks</span>
@@ -179,34 +172,29 @@ export function StudyHubPage() {
                 return (
                   <li key={d.id}>
                     <label className={cn('flex min-h-[56px] cursor-pointer items-center gap-3 px-4 py-3 transition-colors', checked ? 'bg-accent-soft/50' : 'hover:bg-subtle/60')}>
-                      <input type="checkbox" checked={checked} onChange={() => toggle(d.id)} className="h-4 w-4 shrink-0 cursor-pointer accent-[rgb(var(--accent))]" />
+                      <input type="checkbox" checked={checked} onChange={() => toggle(d.id)} className="h-4 w-4 shrink-0 cursor-pointer accent-[rgb(var(--accent))] coarse:h-5 coarse:w-5" />
                       <DeckGlyph icon={d.icon} color={d.color} size="sm" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium">
                           {d.name}
                           {d.archived ? <span className="ml-2 text-xs font-normal text-muted">Archived</span> : null}
                         </span>
-                        <span className="block text-xs text-muted">
-                          {plural(s?.total ?? 0, 'card')} · {s?.due ?? 0} due · {s?.newCount ?? 0} new
+                        <span className="block truncate text-xs text-muted">
+                          {plural(s?.total ?? 0, 'card')} · {s?.newCount ?? 0} new
                           {s?.flaggedCount ? ` · ${s.flaggedCount} marked` : ''}
                         </span>
                       </span>
-                      {(s?.due ?? 0) > 0 && <Badge tone="accent">{s?.due} due</Badge>}
+                      {(s?.due ?? 0) > 0 && <Badge tone="accent" className="shrink-0">{s?.due} due</Badge>}
                     </label>
                   </li>
                 );
               })}
             </ul>
-            {archivedCount > 0 && (
-              <div className="mt-3">
-                <Switch checked={showArchived} onChange={setShowArchived} label={`Show archived decks (${archivedCount})`} />
-              </div>
-            )}
           </section>
 
           <section aria-labelledby="pick-mode">
             <SectionTitle>
-              <span id="pick-mode">2. Choose a mode</span>
+              <span id="pick-mode">2. Choose how to practise</span>
             </SectionTitle>
             <div role="radiogroup" aria-labelledby="pick-mode" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {MODE_ORDER.map((m) => {
@@ -220,7 +208,7 @@ export function StudyHubPage() {
                     aria-checked={active}
                     onClick={() => setMode(m)}
                     className={cn(
-                      'relative flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors',
+                      'relative flex min-h-[64px] items-center gap-3 rounded-xl border p-3.5 pr-9 text-left transition-colors',
                       active ? 'border-accent bg-accent-soft/60 ring-1 ring-accent/30' : 'border-border bg-surface hover:border-accent/40',
                     )}
                   >
@@ -228,62 +216,78 @@ export function StudyHubPage() {
                       <meta.icon className="h-[18px] w-[18px]" aria-hidden />
                     </span>
                     <span className="min-w-0">
-                      <span className="block text-sm font-semibold">{meta.label}</span>
+                      <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                        {meta.label}
+                        {m === 'srs' && <Badge tone="accent">Recommended</Badge>}
+                      </span>
                       <span className="mt-0.5 block text-xs leading-snug text-muted">{meta.description}</span>
                     </span>
-                    {active && <Check className="absolute right-3 top-3 h-4 w-4 text-accent" aria-hidden />}
+                    {active && <Check className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-accent" aria-hidden />}
                   </button>
                 );
               })}
             </div>
           </section>
-        </div>
 
-        <aside className="lg:sticky lg:top-6 lg:self-start">
-          <div className="panel p-4 sm:p-5">
-            <h2 className="text-sm font-semibold">3. Start</h2>
-            <dl className="mt-3 space-y-2 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-muted">Decks selected</dt>
-                <dd className="font-medium tabular-nums">{selected.size}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">Cards</dt>
-                <dd className="font-medium tabular-nums">{selectedTotal}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">Due for review</dt>
-                <dd className="font-medium tabular-nums">{selectedDue}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">New</dt>
-                <dd className="font-medium tabular-nums">{selectedNew}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">Mode</dt>
-                <dd className="font-medium">{MODE_META[effectiveMode].label}</dd>
-              </div>
-            </dl>
-            <div className="mt-4 border-t border-border pt-4">
+          <Disclosure summary="More options" hint="Marked cards only, archived decks">
+            <div className="space-y-4">
               <Switch
                 checked={flaggedOnly}
                 onChange={setFlaggedOnly}
                 label="Only cards marked for revision"
-                description={selected.size ? `${plural(selectedFlagged, 'card')} marked in the selected decks.` : 'Mark cards while studying with F.'}
+                description={selected.size ? `${plural(selectedFlagged, 'card')} marked in the selected decks.` : 'Mark cards while studying to build a focused set.'}
               />
+              {archivedCount > 0 && <Switch checked={showArchived} onChange={setShowArchived} label={`Show archived decks (${archivedCount})`} />}
+              <p className="text-xs text-muted">
+                Card order, new cards per day and answer checking live in <Link to="/settings" className="text-accent hover:underline">Settings</Link>.
+              </p>
             </div>
+          </Disclosure>
+        </div>
+
+        {/* Desktop: summary card beside the lists. */}
+        <aside className="hidden lg:sticky lg:top-6 lg:block lg:self-start">
+          <div className="panel p-5">
+            <h2 className="text-sm font-semibold">3. Start</h2>
+            <dl className="mt-3 space-y-2 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-muted">Decks</dt>
+                <dd className="font-medium tabular-nums">{selected.size}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">{flaggedOnly ? 'Marked cards' : 'Cards'}</dt>
+                <dd className="font-medium tabular-nums">{studyable}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">Due · New</dt>
+                <dd className="font-medium tabular-nums">
+                  {selectedDue} · {selectedNew}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Mode</dt>
+                <dd className="truncate font-medium">{MODE_META[effectiveMode].label}</dd>
+              </div>
+            </dl>
             <Button size="lg" className="mt-5 w-full" icon={<Play className="h-4 w-4" />} disabled={!selected.size || !studyable} onClick={start}>
               Start studying
             </Button>
-            {!selected.size ? (
-              <p className="mt-2 text-center text-xs text-muted">Select at least one deck.</p>
-            ) : !studyable ? (
-              <p className="mt-2 text-center text-xs text-muted">{flaggedOnly ? 'No marked cards in these decks.' : 'The selected decks have no cards yet.'}</p>
-            ) : effectiveMode === 'srs' && selectedDue === 0 && selectedNew === 0 ? (
-              <p className="mt-2 text-center text-xs text-muted">Nothing is due — you can still study ahead.</p>
-            ) : null}
+            {hint && <p className="mt-2 text-center text-xs text-muted">{hint}</p>}
           </div>
         </aside>
+      </div>
+
+      {/* Phones and tablets: a sticky Start bar in thumb reach, above the bottom navigation. */}
+      <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 -mx-4 mt-6 border-t border-border bg-bg/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 md:bottom-0 md:pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="truncate font-medium">{summaryLine}</p>
+            <p className="truncate text-xs text-muted">{hint ?? `${plural(selected.size, 'deck')} selected`}</p>
+          </div>
+          <Button size="lg" icon={<Play className="h-4 w-4" />} disabled={!selected.size || !studyable} onClick={start} className="shrink-0">
+            Start
+          </Button>
+        </div>
       </div>
     </div>
   );

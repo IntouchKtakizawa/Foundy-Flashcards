@@ -49,3 +49,25 @@ export function ModeProgress({ current, total, label, right }: { current: number
     </div>
   );
 }
+
+/**
+ * Primary study controls (reveal / grade / next). Sticks to the bottom of the
+ * screen so they stay in thumb reach on phones, with room for the home indicator.
+ */
+export function StickyActions({ children, className, label }: { children: ReactNode; className?: string; label?: string }) {
+  return (
+    <div
+      role={label ? 'group' : undefined}
+      aria-label={label}
+      className={cn(
+        'sticky bottom-0 z-20 -mx-4 mt-4 border-t border-border bg-bg/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8',
+        className,
+      )}
+    >
+      <div className="mx-auto w-full max-w-3xl">{children}</div>
+    </div>
+  );
+}
+
+/** Card panel height that shrinks on short (landscape phone) screens. */
+export const CARD_MIN_H = 'min-h-[min(240px,42dvh)] sm:min-h-[min(300px,48dvh)]';

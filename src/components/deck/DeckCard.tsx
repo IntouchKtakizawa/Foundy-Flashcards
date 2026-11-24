@@ -13,7 +13,8 @@ interface Props {
   folderName?: string;
   menuItems: MenuItem[];
   selected: boolean;
-  onSelect: (v: boolean) => void;
+  /** When set, the card is in selection mode and shows a checkbox. */
+  onSelect?: (v: boolean) => void;
   view: 'grid' | 'list';
 }
 
@@ -23,7 +24,7 @@ function MenuButton({ items, name }: { items: MenuItem[]; name: string }) {
       label={`Actions for ${name}`}
       items={items}
       trigger={(p) => (
-        <button {...p} className="rounded-lg p-1.5 text-muted hover:bg-subtle hover:text-fg">
+        <button {...p} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-subtle hover:text-fg coarse:h-11 coarse:w-11">
           <Ellipsis className="h-4 w-4" aria-hidden />
         </button>
       )}
@@ -34,7 +35,7 @@ function MenuButton({ items, name }: { items: MenuItem[]; name: string }) {
 export function DeckCard({ deck, summary, folderName, menuItems, selected, onSelect, view }: Props) {
   const meta = (
     <div className="flex flex-wrap items-center gap-1.5">
-      {summary.due > 0 && <Badge tone="accent">{summary.due} due</Badge>}
+      {summary.due > 0 && <Badge tone="accent">{summary.due} to review</Badge>}
       {summary.newCount > 0 && <Badge>{summary.newCount} new</Badge>}
       {deck.archived ? (
         <Badge tone="warning">
@@ -51,12 +52,18 @@ export function DeckCard({ deck, summary, folderName, menuItems, selected, onSel
   if (view === 'list') {
     return (
       <div className={cn('flex items-center gap-3 px-4 py-3 transition-colors', selected && 'bg-accent-soft/60')}>
-        <Checkbox checked={selected} onChange={onSelect} label={`Select ${deck.name}`} />
+        {onSelect && <Checkbox checked={selected} onChange={onSelect} label={`Select ${deck.name}`} />}
         <DeckGlyph icon={deck.icon} color={deck.color} size="sm" />
         <div className="min-w-0 flex-1">
-          <Link to={`/decks/${deck.id}`} className="block truncate text-sm font-medium hover:text-accent">
-            {deck.name}
-          </Link>
+          {onSelect ? (
+            <button type="button" onClick={() => onSelect(!selected)} className="block w-full truncate py-1 text-left text-sm font-medium">
+              {deck.name}
+            </button>
+          ) : (
+            <Link to={`/decks/${deck.id}`} className="block truncate py-1 text-sm font-medium hover:text-accent">
+              {deck.name}
+            </Link>
+          )}
           <div className="mt-1 hidden sm:block">{meta}</div>
         </div>
         <div className="hidden w-28 md:block">
@@ -75,25 +82,28 @@ export function DeckCard({ deck, summary, folderName, menuItems, selected, onSel
       <div className="flex items-start justify-between gap-2">
         <DeckGlyph icon={deck.icon} color={deck.color} />
         <div className="relative z-[2] flex items-center gap-1">
-          <Checkbox checked={selected} onChange={onSelect} label={`Select ${deck.name}`} className="opacity-70 group-hover:opacity-100" />
+          {onSelect && <Checkbox checked={selected} onChange={onSelect} label={`Select ${deck.name}`} />}
           <MenuButton items={menuItems} name={deck.name} />
         </div>
       </div>
-      <Link to={`/decks/${deck.id}`} className="mt-3 block after:absolute after:inset-0 after:rounded-xl after:content-['']" aria-label={`Open ${deck.name}`}>
-        <h3 className="line-clamp-1 text-[15px] font-semibold">{deck.name}</h3>
-      </Link>
+      {onSelect ? (
+        <button type="button" onClick={() => onSelect(!selected)} aria-pressed={selected} className="mt-3 block text-left after:absolute after:inset-0 after:rounded-xl after:content-['']" aria-label={`${selected ? 'Deselect' : 'Select'} ${deck.name}`}>
+          <h3 className="line-clamp-1 text-[15px] font-semibold">{deck.name}</h3>
+        </button>
+      ) : (
+        <Link to={`/decks/${deck.id}`} className="mt-3 block after:absolute after:inset-0 after:rounded-xl after:content-['']" aria-label={`Open ${deck.name}`}>
+          <h3 className="line-clamp-1 text-[15px] font-semibold">{deck.name}</h3>
+        </Link>
+      )}
       <p className="mt-0.5 line-clamp-2 min-h-[2.5rem] text-sm text-muted">{deck.description || 'No description'}</p>
       <div className="relative z-[1] mt-3 pointer-events-none">{meta}</div>
       <div className="mt-4">
         <div className="mb-1.5 flex items-center justify-between text-xs text-muted">
-          <span>{summary.masteryPct}% mastered</span>
+          <span>{summary.masteryPct}% learned</span>
           <span className="tabular-nums">{plural(summary.total, 'card')}</span>
         </div>
         <Progress value={summary.masteryPct} label={`${deck.name} mastery`} size="sm" />
-        <div className="mt-2 flex items-center justify-between text-[11px] text-muted">
-          <span>Revision progress {summary.progressPct}%</span>
-          <span>Studied {formatRelative(deck.lastStudiedAt).toLowerCase()}</span>
-        </div>
+        <p className="mt-2 text-[11px] text-muted">Studied {formatRelative(deck.lastStudiedAt).toLowerCase()}</p>
       </div>
     </div>
   );

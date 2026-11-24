@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowUp,
   BookOpen,
+  CheckSquare,
   ChevronDown,
   Copy,
   Ellipsis,
@@ -33,7 +34,7 @@ import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Field';
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
 import { Menu } from '@/components/ui/Menu';
-import { Badge, Checkbox, EmptyState, Progress, Skeleton, Stat } from '@/components/ui/misc';
+import { Badge, Checkbox, EmptyState, Progress, Skeleton } from '@/components/ui/misc';
 import { DeckGlyph } from '@/components/deck/deckVisuals';
 import { useDeckActions } from '@/components/deck/useDeckActions';
 import { MarkdownView } from '@/components/card/MarkdownView';
@@ -56,6 +57,7 @@ export function DeckDetailPage() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<CardFilter>('all');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selecting, setSelecting] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(highlight);
   const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -148,79 +150,101 @@ export function DeckDetailPage() {
 
   return (
     <div>
-      <Link to="/decks" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="h-4 w-4" aria-hidden /> My Decks
+      <Link to="/decks" className="-ml-2 mb-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:text-fg coarse:min-h-11">
+        <ArrowLeft className="h-4 w-4" aria-hidden /> My decks
       </Link>
 
-      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="flex min-w-0 items-start gap-4">
-          <DeckGlyph icon={deck.icon} color={deck.color} size="lg" />
-          <div className="min-w-0">
-            <h1 className="text-xl font-semibold sm:text-2xl">{deck.name}</h1>
-            {deck.description && <p className="mt-1 max-w-2xl text-sm text-muted">{deck.description}</p>}
+      <div className="mb-5 flex min-w-0 items-start gap-4">
+        <DeckGlyph icon={deck.icon} color={deck.color} size="lg" />
+        <div className="min-w-0 flex-1">
+          <h1 className="break-words text-xl font-semibold sm:text-2xl">{deck.name}</h1>
+          {deck.description && <p className="mt-1 max-w-2xl text-sm text-muted">{deck.description}</p>}
+          {(deck.archived || deck.tags.length > 0) && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {deck.archived ? <Badge tone="warning">Archived</Badge> : null}
               {deck.tags.map((t) => (
                 <Badge key={t}>#{t}</Badge>
               ))}
-              <span className="text-xs text-muted">Last studied {formatRelative(deck.lastStudiedAt).toLowerCase()}</span>
             </div>
-          </div>
+          )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" icon={<Upload className="h-4 w-4" />} onClick={() => navigate(`/import?deck=${deck.id}`)}>
-            Import
+        <Menu
+          label="Deck actions"
+          items={itemsFor(deck)}
+          trigger={(p) => (
+            <button {...p} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-muted hover:bg-subtle hover:text-fg coarse:h-11 coarse:w-11">
+              <Ellipsis className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        />
+      </div>
+
+      {/* Primary actions: Study first, then the two ways to add cards. */}
+      <div className="mb-5 grid gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <div className="flex">
+          <Button size="lg" className="flex-1 rounded-r-none sm:flex-none sm:px-8" icon={<BookOpen className="h-5 w-5" />} disabled={!cards.length} onClick={() => navigate(studyHref({ deckIds: [deck.id], mode: summary.due || summary.newCount ? 'srs' : prefs.defaultStudyMode }))}>
+            {summary.due ? `Study · ${summary.due} to review` : 'Study'}
           </Button>
-          <Button variant="outline" icon={<Plus className="h-4 w-4" />} onClick={() => navigate(`/decks/${deck.id}/cards/new`)}>
-            Add card
-          </Button>
-          <div className="flex">
-            <Button className="rounded-r-none" icon={<BookOpen className="h-4 w-4" />} disabled={!cards.length} onClick={() => navigate(studyHref({ deckIds: [deck.id], mode: prefs.defaultStudyMode }))}>
-              Study
-            </Button>
-            <Menu
-              label="Choose study mode"
-              items={modes.map((m) => ({ label: STUDY_MODE_LABELS[m], onSelect: () => navigate(studyHref({ deckIds: [deck.id], mode: m })) })).concat(
-                summary.flagged ? [{ label: `Marked cards only (${summary.flagged})`, onSelect: () => navigate(studyHref({ deckIds: [deck.id], mode: 'classic', flaggedOnly: true })) }] : [],
-              )}
-              trigger={(p) => (
-                <button {...p} disabled={!cards.length} className="inline-flex h-10 items-center rounded-r-lg border-l border-accent-fg/20 bg-accent px-2 text-accent-fg hover:bg-accent-strong disabled:opacity-50">
-                  <ChevronDown className="h-4 w-4" aria-hidden />
-                </button>
-              )}
-            />
-          </div>
           <Menu
-            label="Deck actions"
-            items={itemsFor(deck)}
+            label="Other ways to study"
+            items={modes.map((m) => ({ label: STUDY_MODE_LABELS[m], onSelect: () => navigate(studyHref({ deckIds: [deck.id], mode: m })) })).concat(
+              summary.flagged ? [{ label: `Marked cards only (${summary.flagged})`, onSelect: () => navigate(studyHref({ deckIds: [deck.id], mode: 'classic', flaggedOnly: true })) }] : [],
+            )}
             trigger={(p) => (
-              <button {...p} className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-surface text-muted hover:bg-subtle hover:text-fg">
-                <Ellipsis className="h-4 w-4" aria-hidden />
+              <button {...p} disabled={!cards.length} className="inline-flex h-12 w-12 items-center justify-center rounded-r-xl border-l border-accent-fg/20 bg-accent text-accent-fg hover:bg-accent-strong disabled:opacity-50">
+                <ChevronDown className="h-5 w-5" aria-hidden />
               </button>
             )}
           />
         </div>
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <Button variant="outline" icon={<Plus className="h-4 w-4" />} onClick={() => navigate(`/decks/${deck.id}/cards/new`)}>
+            Add card
+          </Button>
+          <Button variant="outline" icon={<Upload className="h-4 w-4" />} onClick={() => navigate(`/import?deck=${deck.id}`)}>
+            Import
+          </Button>
+        </div>
       </div>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Cards" value={summary.total} hint={`${summary.newCount} new`} />
-        <Stat label="Due now" value={summary.due} hint={summary.due ? 'Ready for review' : 'Nothing due'} />
-        <Stat label="Mastered" value={`${summary.masteryPct}%`} hint={<Progress value={summary.masteryPct} label="Deck mastery" size="sm" className="mt-1" />} />
-        <Stat label="Revision progress" value={`${summary.progressPct}%`} hint={`${summary.flagged} marked for revision`} />
-      </div>
+      {cards.length > 0 && (
+        <div className="panel mb-6 p-4">
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+            <span>
+              <span className="font-semibold tabular-nums">{summary.total}</span> <span className="text-muted">{summary.total === 1 ? 'card' : 'cards'}</span>
+            </span>
+            <span>
+              <span className="font-semibold tabular-nums">{summary.due}</span> <span className="text-muted">to review</span>
+            </span>
+            <span>
+              <span className="font-semibold tabular-nums">{summary.newCount}</span> <span className="text-muted">new</span>
+            </span>
+            {summary.flagged > 0 && (
+              <span>
+                <span className="font-semibold tabular-nums">{summary.flagged}</span> <span className="text-muted">marked</span>
+              </span>
+            )}
+            <span className="ml-auto text-xs text-muted">Studied {formatRelative(deck.lastStudiedAt).toLowerCase()}</span>
+          </div>
+          <div className="mt-3 flex items-center gap-3">
+            <Progress value={summary.masteryPct} label="Deck mastery" size="sm" className="flex-1" />
+            <span className="shrink-0 text-xs font-medium tabular-nums text-muted">{summary.masteryPct}% learned</span>
+          </div>
+        </div>
+      )}
 
       {cards.length === 0 ? (
         <EmptyState
           icon={<Plus className="h-5 w-5" />}
           title="This deck is empty"
-          description="Add cards one at a time with the editor, or paste many at once with QuickImport."
+          description="Add cards one at a time, or paste lots at once with Import."
           action={
             <>
               <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate(`/decks/${deck.id}/cards/new`)}>
                 Add a card
               </Button>
               <Button variant="outline" icon={<Upload className="h-4 w-4" />} onClick={() => navigate(`/import?deck=${deck.id}`)}>
-                QuickImport
+                Import cards
               </Button>
             </>
           }
@@ -230,45 +254,63 @@ export function DeckDetailPage() {
           <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} className="input-base pl-9" placeholder="Search cards in this deck" aria-label="Search cards in this deck" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} type="search" className="input-base pl-9" placeholder="Search cards in this deck" aria-label="Search cards in this deck" />
             </div>
-            <Select aria-label="Filter cards" value={filter} onChange={(e) => setFilter(e.target.value as CardFilter)} className="h-10 w-auto">
+            <div className="flex gap-2">
+            <Select aria-label="Filter cards" value={filter} onChange={(e) => setFilter(e.target.value as CardFilter)} wrapClassName="min-w-0 flex-1 sm:flex-none" className="w-full sm:w-auto">
               <option value="all">All cards ({cards.length})</option>
-              <option value="due">Due ({summary.due})</option>
+              <option value="due">To review ({summary.due})</option>
               <option value="new">New ({summary.newCount})</option>
               <option value="flagged">Marked for revision ({summary.flagged})</option>
               <option value="mastered">Mastered ({summary.mastered})</option>
             </Select>
+            <Button
+              variant={selecting ? 'soft' : 'outline'}
+              icon={<CheckSquare className="h-4 w-4" />}
+              aria-pressed={selecting}
+              onClick={() => {
+                setSelecting((v) => !v);
+                setSelected(new Set());
+              }}
+            >
+              {selecting ? 'Done' : 'Select'}
+            </Button>
+            </div>
           </div>
 
           <div className="panel overflow-hidden">
-            <div className="flex flex-wrap items-center gap-3 border-b border-border bg-subtle/60 px-4 py-2.5 text-xs text-muted">
-              <Checkbox
-                checked={allVisibleSelected}
-                indeterminate={!allVisibleSelected && visible.some((c) => selected.has(c.id))}
-                onChange={(v) => setSelected(v ? new Set(visible.map((c) => c.id)) : new Set())}
-                label="Select all visible cards"
-              />
-              {selected.size > 0 ? (
-                <div className="flex flex-1 flex-wrap items-center gap-2">
-                  <span className="font-medium text-fg">{selected.size} selected</span>
-                  <Button size="sm" variant="ghost" icon={<BookOpen className="h-3.5 w-3.5" />} onClick={() => navigate(studyHref({ deckIds: [deck.id], mode: 'classic', cardIds: [...selected] }))}>
+            {selecting ? (
+              <div className="flex flex-wrap items-center gap-3 border-b border-border bg-accent-soft/60 px-4 py-2.5 text-xs text-muted">
+                <Checkbox
+                  checked={allVisibleSelected}
+                  indeterminate={!allVisibleSelected && visible.some((c) => selected.has(c.id))}
+                  onChange={(v) => setSelected(v ? new Set(visible.map((c) => c.id)) : new Set())}
+                  label="Select all visible cards"
+                />
+                <span className="font-medium text-fg">{selected.size ? `${selected.size} selected` : 'Select cards'}</span>
+                <div className="flex flex-1 flex-wrap items-center justify-end gap-1">
+                  <Button size="sm" variant="ghost" disabled={!selected.size} icon={<BookOpen className="h-3.5 w-3.5" />} onClick={() => navigate(studyHref({ deckIds: [deck.id], mode: 'classic', cardIds: [...selected] }))}>
                     Study
                   </Button>
-                  <Button size="sm" variant="ghost" icon={<FolderInput className="h-3.5 w-3.5" />} disabled={!otherDecks.length} onClick={() => { setMoveTarget(otherDecks[0]?.id ?? ''); setMoveOpen(true); }}>
+                  <Button size="sm" variant="ghost" icon={<FolderInput className="h-3.5 w-3.5" />} disabled={!selected.size || !otherDecks.length} onClick={() => { setMoveTarget(otherDecks[0]?.id ?? ''); setMoveOpen(true); }}>
                     Move
                   </Button>
-                  <Button size="sm" variant="ghost" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={async () => { await resetCardProgress([...selected]); toast.success('Progress reset', `${plural(selected.size, 'card')} will be treated as new.`); }}>
-                    Reset progress
+                  <Button size="sm" variant="ghost" disabled={!selected.size} icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={async () => { await resetCardProgress([...selected]); toast.success('Progress reset', `${plural(selected.size, 'card')} will be treated as new.`); }}>
+                    Reset
                   </Button>
-                  <Button size="sm" variant="ghost" className="text-danger hover:text-danger" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirmDelete([...selected])}>
+                  <Button size="sm" variant="ghost" disabled={!selected.size} className="text-danger hover:text-danger" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirmDelete([...selected])}>
                     Delete
                   </Button>
                 </div>
-              ) : (
-                <span className="flex-1">{canReorder ? 'Drag the handle or use the arrows to reorder cards.' : `${visible.length} of ${cards.length} cards shown`}</span>
-              )}
-            </div>
+              </div>
+            ) : (
+              (canReorder || visible.length !== cards.length) && (
+                <p className="border-b border-border bg-subtle/60 px-4 py-2.5 text-xs text-muted">
+                  {canReorder ? <span className="coarse:hidden">Drag the handle to reorder cards, or use each card’s menu.</span> : `${visible.length} of ${cards.length} cards shown`}
+                  {canReorder && <span className="hidden coarse:inline">Tap a card to see its answer. Use ⋯ to reorder, mark or delete.</span>}
+                </p>
+              )
+            )}
             {visible.length === 0 ? (
               <p className="px-4 py-10 text-center text-sm text-muted">No cards match this search or filter.</p>
             ) : (
@@ -282,7 +324,7 @@ export function DeckDetailPage() {
                       index={index}
                       total={cards.length}
                       selected={selected.has(card.id)}
-                      onSelect={(v) => toggle(card.id, v)}
+                      onSelect={selecting ? (v) => toggle(card.id, v) : undefined}
                       expanded={expanded === card.id}
                       highlighted={highlight === card.id}
                       onToggleExpand={() => setExpanded((e) => (e === card.id ? null : card.id))}
@@ -366,7 +408,7 @@ interface RowProps {
   index: number;
   total: number;
   selected: boolean;
-  onSelect: (v: boolean) => void;
+  onSelect?: (v: boolean) => void;
   expanded: boolean;
   highlighted: boolean;
   onToggleExpand: () => void;
@@ -401,24 +443,27 @@ function CardRow(p: RowProps) {
         p.onDrop();
       }}
     >
-      <div className="flex items-start gap-3 px-4 py-3">
-        <div className="flex items-center gap-2 pt-0.5">
-          <Checkbox checked={p.selected} onChange={p.onSelect} label={`Select card ${p.index + 1}`} />
-          {p.canReorder && (
-            <span
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.effectAllowed = 'move';
-                p.onDragStart();
-              }}
-              className="hidden cursor-grab text-muted/60 hover:text-muted sm:inline"
-              aria-hidden
-            >
-              <GripVertical className="h-4 w-4" />
-            </span>
-          )}
-        </div>
-        <button onClick={p.onToggleExpand} className="min-w-0 flex-1 text-left" aria-expanded={p.expanded} aria-controls={`card-body-${card.id}`}>
+      <div className="flex items-center gap-2 py-1.5 pl-4 pr-2 sm:gap-3">
+        {p.onSelect && <Checkbox checked={p.selected} onChange={p.onSelect} label={`Select card ${p.index + 1}`} />}
+        {p.canReorder && !p.onSelect && (
+          <span
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = 'move';
+              p.onDragStart();
+            }}
+            className="hidden cursor-grab text-muted/60 hover:text-muted sm:inline coarse:!hidden"
+            aria-hidden
+          >
+            <GripVertical className="h-4 w-4" />
+          </span>
+        )}
+        <button
+          onClick={p.onSelect ? () => p.onSelect!(!p.selected) : p.onToggleExpand}
+          className="min-w-0 flex-1 py-2 text-left"
+          aria-expanded={p.onSelect ? undefined : p.expanded}
+          aria-controls={p.onSelect ? undefined : `card-body-${card.id}`}
+        >
           <div className="flex items-baseline gap-2">
             <span className="w-6 shrink-0 text-xs tabular-nums text-muted">{p.index + 1}</span>
             <span className="min-w-0">
@@ -427,43 +472,41 @@ function CardRow(p: RowProps) {
             </span>
           </div>
         </button>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           {card.flagged ? (
-            <Badge tone="warning">
-              <Flag className="h-3 w-3" aria-hidden /> Marked
-            </Badge>
+            <span className="text-warning" title="Marked for revision">
+              <Flag className="h-3.5 w-3.5" aria-label="Marked for revision" />
+            </span>
           ) : null}
           <Badge tone={MASTERY_TONE[level]} className="hidden sm:inline-flex">
             {MASTERY_LABELS[level]}
           </Badge>
-          <div className="flex items-center opacity-100 transition-opacity sm:opacity-0 sm:focus-within:opacity-100 sm:group-hover:opacity-100">
-            {p.canReorder && (
-              <>
-                <button onClick={() => p.onMove(-1)} disabled={p.index === 0} className="rounded p-1.5 text-muted hover:bg-subtle hover:text-fg disabled:opacity-30" aria-label="Move card up">
-                  <ArrowUp className="h-3.5 w-3.5" />
-                </button>
-                <button onClick={() => p.onMove(1)} disabled={p.index === p.total - 1} className="rounded p-1.5 text-muted hover:bg-subtle hover:text-fg disabled:opacity-30" aria-label="Move card down">
-                  <ArrowDown className="h-3.5 w-3.5" />
-                </button>
-              </>
+          <button onClick={p.onEdit} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-subtle hover:text-fg coarse:h-11 coarse:w-11" aria-label="Edit card">
+            <Pencil className="h-4 w-4" />
+          </button>
+          <Menu
+            label={`More actions for card ${p.index + 1}`}
+            items={[
+              { label: card.flagged ? 'Unmark' : 'Mark for revision', icon: <Flag className="h-4 w-4" />, onSelect: p.onFlag },
+              { label: 'Duplicate', icon: <Copy className="h-4 w-4" />, onSelect: p.onDuplicate },
+              ...(p.canReorder
+                ? [
+                    { label: 'Move up', icon: <ArrowUp className="h-4 w-4" />, onSelect: () => p.onMove(-1), disabled: p.index === 0 },
+                    { label: 'Move down', icon: <ArrowDown className="h-4 w-4" />, onSelect: () => p.onMove(1), disabled: p.index === p.total - 1 },
+                  ]
+                : []),
+              { label: 'Delete', icon: <Trash2 className="h-4 w-4" />, onSelect: p.onDelete, danger: true, separatorBefore: true },
+            ]}
+            trigger={(t) => (
+              <button {...t} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-subtle hover:text-fg coarse:h-11 coarse:w-11">
+                <Ellipsis className="h-4 w-4" aria-hidden />
+              </button>
             )}
-            <button onClick={p.onFlag} className={cn('rounded p-1.5 hover:bg-subtle', card.flagged ? 'text-warning' : 'text-muted hover:text-fg')} aria-label={card.flagged ? 'Unmark card' : 'Mark card for revision'} aria-pressed={!!card.flagged}>
-              <Flag className="h-3.5 w-3.5" />
-            </button>
-            <button onClick={p.onEdit} className="rounded p-1.5 text-muted hover:bg-subtle hover:text-fg" aria-label="Edit card">
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button onClick={p.onDuplicate} className="rounded p-1.5 text-muted hover:bg-subtle hover:text-fg" aria-label="Duplicate card">
-              <Copy className="h-3.5 w-3.5" />
-            </button>
-            <button onClick={p.onDelete} className="rounded p-1.5 text-muted hover:bg-danger/10 hover:text-danger" aria-label="Delete card">
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          />
         </div>
       </div>
       {p.expanded && (
-        <div id={`card-body-${card.id}`} className="grid gap-4 border-t border-dashed border-border bg-subtle/30 px-4 py-4 pl-[4.75rem] sm:grid-cols-2">
+        <div id={`card-body-${card.id}`} className="grid gap-4 border-t border-dashed border-border bg-subtle/30 px-4 py-4 sm:grid-cols-2 sm:pl-[4.75rem]">
           <div>
             <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Question</p>
             <MarkdownView source={card.question} image={card.questionImage} className="text-sm" />

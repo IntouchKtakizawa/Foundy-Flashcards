@@ -2,6 +2,29 @@
 
 All notable changes to Foundy Flashcards are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] — 2026-11-24
+
+Simpler to use, and built for every screen from a 320px phone to a 1920px desktop.
+
+### Changed
+- **Navigation:** five main places — Home, My decks, Study, Import cards, Progress. Settings and About moved to the bottom of the sidebar; on phones Settings is a gear in the top bar. "Create deck" is now a button on Home and My decks, not a menu item.
+- **Home:** one clear next step ("3 cards to review → Start review", "Start learning", or "You're all caught up"), with streak and today's target underneath. Your decks list each have a Study button. The five stat tiles moved to Progress; recent sessions sit in a collapsible section.
+- **First run:** three plain choices — Import cards, Create a deck, Try a starter deck. This also fixes the "Import cards" button being cut off at some desktop widths.
+- **My decks:** search is always visible; folder, status, tag, sort and layout live behind a Filters button; checkboxes only appear after tapping Select. Folder chips show only if you use folders.
+- **Deck page:** one big Study button (with other study modes in its menu), then Add card and Import. The four stat tiles became a single summary line. Each card row has Edit plus a ⋯ menu (mark, duplicate, move up/down, delete) instead of six small icons.
+- **Study:** a simpler hub (pick decks → pick a mode → Start) with extra options under "More options". Sessions are distraction-free on phones (no top or bottom bar), answer and rating buttons sit in a sticky bar in thumb reach, Classic mode supports swipe left/right, and spaced-repetition cards reveal on tap.
+- **Import, card editor, new deck and Settings:** the essentials up front; format guides, templates, extra card fields, deck options and advanced settings are behind "More options" sections.
+- Plainer wording throughout ("to review" instead of "due", "learned" instead of "mastered" on summaries, "Progress" instead of "Statistics").
+
+### Fixed
+- Horizontal scrolling on Home and Import at 320px.
+- Tap targets are at least 44px on touch screens (buttons, menus, checkboxes, switches, toggles, row actions).
+- Text inputs are 16px on phones so iOS Safari no longer zooms in when you tap a field.
+- Safe-area insets for notched phones (top bar, bottom bar, dialogs, landscape sides); toasts and the update prompt no longer cover the bottom bar.
+- Dialogs fit small and landscape screens (dynamic viewport height, full-width buttons on phones).
+
+No data changes: the IndexedDB schema is unchanged and existing decks, cards and history carry over.
+
 ## [1.0.0] — 2026-11-24
 
 First public release.

@@ -87,7 +87,7 @@ export function StatisticsPage() {
   if (data.totalReviews === 0 && totalCards === 0) {
     return (
       <div>
-        <PageHeader title="Statistics" description="Your study history, calculated from data stored on this device." />
+        <PageHeader title="Progress" description="Your study history, calculated from data stored on this device." />
         <EmptyState icon={<ChartColumn className="h-5 w-5" />} title="No study history yet" description="Create a deck and complete a study session — your charts will appear here." action={<Link to="/decks/new" className="text-sm font-medium text-accent hover:underline">Create a deck</Link>} />
       </div>
     );
@@ -95,7 +95,7 @@ export function StatisticsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Statistics" description="Every number here is calculated from your own study history on this device." />
+      <PageHeader title="Progress" description="How your studying is going. Every number comes from your own history on this device." />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Current streak" value={plural(data.streak.current, 'day')} icon={<Flame className="h-4 w-4" />} hint={`Longest: ${plural(data.streak.longest, 'day')}`} />
@@ -253,7 +253,7 @@ export function StatisticsPage() {
                   <DeckGlyph icon={deck.icon} color={deck.color} size="sm" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2 text-sm">
-                      <Link to={`/decks/${deck.id}`} className="truncate font-medium hover:text-accent">
+                      <Link to={`/decks/${deck.id}`} className="truncate py-1 font-medium hover:text-accent coarse:py-3">
                         {deck.name}
                       </Link>
                       <span className="shrink-0 text-xs tabular-nums text-muted">
@@ -279,7 +279,7 @@ export function StatisticsPage() {
             <ul className="divide-y divide-border">
               {data.difficult.map((d) => (
                 <li key={d.card.id} className="py-2.5 first:pt-0 last:pb-0">
-                  <Link to={`/decks/${d.card.deckId}?card=${d.card.id}`} className="block text-sm font-medium hover:text-accent">
+                  <Link to={`/decks/${d.card.deckId}?card=${d.card.id}`} className="block py-0.5 text-sm font-medium hover:text-accent coarse:py-3">
                     <span className="line-clamp-1">{stripMarkdown(d.card.question)}</span>
                   </Link>
                   <p className="text-xs text-muted">

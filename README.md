@@ -21,10 +21,12 @@ Foundy Flashcards is a free, privacy-first flashcard app by **DevFoundy**. It he
   - *Match* — timed matching game with mistakes, completion stats and restart.
   - *Exam* — configurable question count, time limit and question type, with a full review and "revise missed cards".
 - **Session results** — reviewed, correct, incorrect, accuracy, duration, cards needing revision and deck mastery progress.
-- **Statistics** — daily/weekly/monthly activity, accuracy trend, streaks, total study time, mastery distribution, difficult cards, deck performance, upcoming workload and a revision calendar. Every number comes from your own study history.
+- **Progress** (statistics) — daily/weekly/monthly activity, accuracy trend, streaks, total study time, mastery distribution, difficult cards, deck performance, upcoming workload and a revision calendar. Every number comes from your own study history.
 - **Backups** — export a deck (JSON/CSV/TXT), all decks, or a complete backup including study history, scheduling, folders and preferences. Restores are validated first and can **merge** or **replace**.
 - **Offline PWA** — installable, works fully offline (studying, creating and importing). Updates never touch your data.
-- **Accessible & responsive** — keyboard navigation, visible focus, screen-reader labels, accessible dialogs, reduced-motion support, colour-independent feedback, light/dark/system themes and six accent colours.
+- **Works on every device** — phones (portrait and landscape), tablets and desktops from 320px to 1920px wide. A thumb-reach bottom bar on phones, 44px tap targets on touch screens, swipe and tap in study sessions, 16px inputs so iOS doesn't zoom, and safe-area support for notched phones.
+- **Simple by default** — each screen leads with its main action (Study, Add cards, Import); folders, filters, multi-select, exam settings and advanced options sit behind "Filters", "Select" and "More options".
+- **Accessible** — keyboard navigation, visible focus, screen-reader labels, accessible dialogs, reduced-motion support, colour-independent feedback, light/dark/system themes and six accent colours.
 
 ## Technology
 

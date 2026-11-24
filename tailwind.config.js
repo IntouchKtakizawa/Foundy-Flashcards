@@ -1,3 +1,5 @@
+import plugin from 'tailwindcss/plugin';
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -34,5 +36,11 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // `coarse:` targets touch-first devices (phones, tablets) so tap targets can
+    // grow to 44px there without bloating mouse-driven desktop layouts.
+    plugin(({ addVariant }) => {
+      addVariant('coarse', '@media (pointer: coarse)');
+    }),
+  ],
 };

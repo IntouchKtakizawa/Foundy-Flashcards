@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export function Badge({ children, tone = 'neutral', className }: { children: ReactNode; tone?: 'neutral' | 'accent' | 'success' | 'danger' | 'warning'; className?: string }) {
@@ -65,7 +66,8 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(
-          'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50',
+          // The ::before pseudo-element widens the tap area to 44px on touch without changing the look.
+          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] disabled:opacity-50",
           checked ? 'border-accent bg-accent' : 'border-border bg-subtle',
         )}
       >
@@ -92,8 +94,8 @@ export function Segmented<T extends string>({ value, onChange, options, label, c
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-md font-medium transition-colors',
-            size === 'sm' ? 'px-2 py-1 text-xs' : 'px-3 py-1.5 text-sm',
+            'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors',
+            size === 'sm' ? 'px-2 py-1 text-xs coarse:min-h-11 coarse:px-3 coarse:text-sm' : 'px-3 py-1.5 text-sm coarse:min-h-11',
             value === o.value ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg',
           )}
         >
@@ -106,17 +108,41 @@ export function Segmented<T extends string>({ value, onChange, options, label, c
 }
 
 export function Checkbox({ checked, onChange, label, className, indeterminate }: { checked: boolean; onChange: (v: boolean) => void; label: string; className?: string; indeterminate?: boolean }) {
+  // The label wrapper gives a 44px tap target on touch screens; the negative margin keeps layout unchanged.
   return (
-    <input
-      type="checkbox"
-      aria-label={label}
-      checked={checked}
-      ref={(el) => {
-        if (el) el.indeterminate = !!indeterminate;
-      }}
-      onChange={(e) => onChange(e.target.checked)}
-      className={cn('h-4 w-4 cursor-pointer rounded border-border accent-[rgb(var(--accent))]', className)}
-    />
+    <label className="inline-flex shrink-0 cursor-pointer items-center justify-center coarse:-m-3.5 coarse:h-11 coarse:w-11">
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={checked}
+        ref={(el) => {
+          if (el) el.indeterminate = !!indeterminate;
+        }}
+        onChange={(e) => onChange(e.target.checked)}
+        className={cn('h-4 w-4 cursor-pointer rounded border-border accent-[rgb(var(--accent))] coarse:h-5 coarse:w-5', className)}
+      />
+    </label>
+  );
+}
+
+/**
+ * "More options" disclosure. Built on native <details> so it is keyboard and
+ * screen-reader friendly with no extra state, and remembers nothing on purpose:
+ * advanced options start hidden every visit.
+ */
+export function Disclosure({ summary, hint, children, className, defaultOpen, icon }: { summary: ReactNode; hint?: ReactNode; children: ReactNode; className?: string; defaultOpen?: boolean; icon?: ReactNode }) {
+  return (
+    <details className={cn('group rounded-xl border border-border bg-surface', className)} open={defaultOpen}>
+      <summary className="flex min-h-11 cursor-pointer select-none items-center gap-2.5 rounded-xl px-4 py-2.5 text-sm font-medium text-fg hover:bg-subtle/60">
+        {icon && <span className="text-muted">{icon}</span>}
+        <span className="min-w-0 flex-1">
+          {summary}
+          {hint && <span className="block text-xs font-normal text-muted">{hint}</span>}
+        </span>
+        <ChevronDown className="disclosure-chevron h-4 w-4 shrink-0 text-muted transition-transform" aria-hidden />
+      </summary>
+      <div className="border-t border-border px-4 py-4">{children}</div>
+    </details>
   );
 }
 

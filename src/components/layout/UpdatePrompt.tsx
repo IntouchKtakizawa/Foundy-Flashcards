@@ -21,7 +21,7 @@ export function UpdatePrompt() {
   if (!needRefresh && !offlineReady) return null;
 
   return (
-    <div role="status" className="fixed bottom-20 left-1/2 z-[55] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl border border-border bg-elevated p-3.5 shadow-pop md:bottom-6">
+    <div role="status" className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-1/2 z-[55] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl border border-border bg-elevated p-3.5 shadow-pop md:bottom-6">
       <div className="flex items-start gap-3">
         <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
         <div className="min-w-0 flex-1 text-sm">

@@ -1,7 +1,7 @@
 {
   "name": "foundy-flashcards",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Foundy Flashcards \u2014 a free, privacy-first flashcard app by DevFoundy. Learn smarter. Remember longer.",
   "type": "module",
   "license": "MIT",

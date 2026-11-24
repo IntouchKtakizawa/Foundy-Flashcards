@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, ClipboardCopy, FileDown, FileUp, Info, Layers, Loader2, ShieldCheck, Upload, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ClipboardCopy, CopyX, FileDown, FileUp, Info, Layers, Loader2, ShieldCheck, Upload } from 'lucide-react';
 import { db } from '@/db/database';
 import { bulkAddCards, createDeck, recordImport } from '@/db/repo';
 import { useDecks } from '@/state/data';
@@ -15,7 +15,7 @@ import { cn, copyText, downloadText, plural } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Input, Select, Textarea } from '@/components/ui/Field';
 import { ConfirmDialog } from '@/components/ui/Dialog';
-import { Badge, PageHeader, Segmented, Stat } from '@/components/ui/misc';
+import { Badge, Disclosure, PageHeader, Segmented } from '@/components/ui/misc';
 import { FormatGuide } from '@/components/import/FormatGuide';
 import { ReviewCardRow, type CardEdit } from '@/components/import/ReviewCardRow';
 
@@ -282,9 +282,9 @@ export function ImportPage() {
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-success/10 text-success">
             <CheckCircle2 className="h-6 w-6" aria-hidden />
           </div>
-          <h1 className="mt-4 text-xl font-semibold">Import complete</h1>
+          <h1 className="mt-4 text-xl font-semibold">Cards added</h1>
           <p className="mt-1 text-sm text-muted">
-            {plural(done.imported, 'card')} from <span className="font-medium text-fg">{done.source}</span> added to <span className="font-medium text-fg">“{done.deckName}”</span>.
+            {plural(done.imported, 'card')} from <span className="break-all font-medium text-fg">{done.source}</span> added to <span className="font-medium text-fg">“{done.deckName}”</span>.
           </p>
           <dl className="mx-auto mt-6 grid max-w-xs grid-cols-2 gap-3 text-left">
             <div className="rounded-xl border border-border p-3">
@@ -296,7 +296,7 @@ export function ImportPage() {
               <dd className="text-xl font-semibold tabular-nums">{done.skipped}</dd>
             </div>
           </dl>
-          <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
+          <div className="mt-6 flex flex-col-reverse justify-center gap-2 sm:flex-row">
             <Button variant="outline" icon={<Upload className="h-4 w-4" />} onClick={reset}>
               Import more
             </Button>
@@ -315,36 +315,36 @@ export function ImportPage() {
   /* ------------------------------ Step: review ----------------------------- */
   if (step === 'review' && result) {
     const selectedCount = selected.size;
+    const warningCount = docIssues.filter((i) => i.severity !== 'error').length + cards.reduce((n, c) => n + c.warnings.length, 0);
     return (
       <div>
-        <button onClick={() => setConfirmCancel(true)} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-          <ArrowLeft className="h-4 w-4" aria-hidden /> Back to source
+        <button onClick={() => setConfirmCancel(true)} className="mb-4 inline-flex min-h-9 items-center gap-1.5 text-sm text-muted hover:text-fg coarse:min-h-11">
+          <ArrowLeft className="h-4 w-4" aria-hidden /> Start over
         </button>
         <PageHeader
-          eyebrow="Foundy QuickImport"
-          title="Review cards before importing"
+          title="Check your cards"
           description={
             <>
-              Source: <span className="font-medium text-fg">{result.source}</span> · {result.format.toUpperCase()}
+              From <span className="break-all font-medium text-fg">{result.source}</span>. Untick anything you don’t want, fix cards marked red, then add them.
             </>
           }
         />
 
-        <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5" aria-live="polite">
-          <Stat label="Detected" value={stats.total} />
-          <Stat label="Valid" value={<span className="text-success">{stats.valid}</span>} />
-          <Stat label="Invalid" value={<span className={stats.invalid ? 'text-danger' : ''}>{stats.invalid}</span>} />
-          <Stat label="Duplicates" value={<span className={stats.duplicates ? 'text-warning' : ''}>{stats.duplicates}</span>} />
-          <Stat label="Warnings" value={docIssues.filter((i) => i.severity !== 'error').length + cards.reduce((n, c) => n + c.warnings.length, 0)} className="col-span-2 md:col-span-1" />
-        </div>
+        <p className="mb-4 flex flex-wrap gap-x-3 gap-y-1 text-sm" aria-live="polite">
+          <span className="font-medium">{plural(stats.total, 'card')} found</span>
+          <span className="text-success">{stats.valid} ready</span>
+          {stats.invalid > 0 && <span className="text-danger">{stats.invalid} need fixing</span>}
+          {stats.duplicates > 0 && <span className="text-warning">{plural(stats.duplicates, 'duplicate')}</span>}
+          {warningCount > 0 && <span className="text-muted">{plural(warningCount, 'warning')}</span>}
+        </p>
 
         {docIssues.length > 0 && (
           <div className="mb-4 space-y-2">
             {docIssues.map((i, idx) => (
               <details key={idx} className={cn('rounded-xl border px-4 py-3 text-sm', i.severity === 'error' ? 'border-danger/30 bg-danger/5' : i.severity === 'warning' ? 'border-warning/30 bg-warning/5' : 'border-border bg-subtle/50')}>
-                <summary className="flex cursor-pointer list-none items-start gap-2">
+                <summary className="flex min-h-6 cursor-pointer list-none items-start gap-2 coarse:min-h-11 coarse:items-center">
                   {i.severity === 'info' ? <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden /> : <AlertTriangle className={cn('mt-0.5 h-4 w-4 shrink-0', i.severity === 'error' ? 'text-danger' : 'text-warning')} aria-hidden />}
-                  <span>
+                  <span className="min-w-0 break-words">
                     {i.location && <span className="font-medium">{i.location}: </span>}
                     {i.message}
                     {i.content && <span className="ml-1 text-xs text-accent underline">Show text</span>}
@@ -356,36 +356,38 @@ export function ImportPage() {
           </div>
         )}
 
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
           <section aria-label="Detected cards" className="min-w-0">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <Segmented
-                size="sm"
-                label="Show cards"
-                value={filter}
-                onChange={(v) => {
-                  setFilter(v);
-                  setLimit(PAGE);
-                }}
-                options={[
-                  { value: 'all', label: `All ${stats.total}` },
-                  { value: 'valid', label: `Valid ${stats.valid}` },
-                  { value: 'invalid', label: `Invalid ${stats.invalid}` },
-                  { value: 'duplicate', label: `Duplicates ${stats.duplicates}` },
-                ]}
-              />
+              {stats.invalid > 0 || stats.duplicates > 0 ? (
+                <div className="max-w-full overflow-x-auto">
+                  <Segmented
+                    size="sm"
+                    label="Show cards"
+                    value={filter}
+                    onChange={(v) => {
+                      setFilter(v);
+                      setLimit(PAGE);
+                    }}
+                    options={[
+                      { value: 'all', label: `All ${stats.total}` },
+                      { value: 'valid', label: `Ready ${stats.valid}` },
+                      ...(stats.invalid ? [{ value: 'invalid' as const, label: `Fix ${stats.invalid}` }] : []),
+                      ...(stats.duplicates ? [{ value: 'duplicate' as const, label: `Duplicates ${stats.duplicates}` }] : []),
+                    ]}
+                    className="whitespace-nowrap"
+                  />
+                </div>
+              ) : (
+                <h2 className="text-sm font-semibold">Cards</h2>
+              )}
               <div className="flex flex-wrap gap-1">
                 <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(cards.filter((c) => c.status === 'valid').map((c) => c.id)))}>
-                  Select all valid
+                  Select all
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
-                  Deselect all
+                  Select none
                 </Button>
-                {stats.duplicates > 0 && (
-                  <Button size="sm" variant="ghost" onClick={() => setCards((prev) => revalidate(prev.filter((c) => c.status !== 'duplicate'), existingKeys))}>
-                    Remove duplicates
-                  </Button>
-                )}
               </div>
             </div>
             <div className="panel overflow-hidden">
@@ -424,9 +426,10 @@ export function ImportPage() {
             </div>
           </section>
 
-          <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start" aria-label="Import destination">
-            <div className="panel space-y-4 p-5">
-              <h2 className="text-sm font-semibold">Import into</h2>
+          {/* Destination + the main button come first on phones/tablets so nobody has to scroll past every card. */}
+          <aside className="order-first min-w-0 space-y-4 xl:sticky xl:top-6 xl:order-none xl:self-start" aria-label="Import destination">
+            <div className="panel space-y-4 p-4 sm:p-5">
+              <h2 className="text-sm font-semibold">Add them to</h2>
               <Segmented
                 label="Destination"
                 value={target}
@@ -435,10 +438,10 @@ export function ImportPage() {
                   setDeckError(null);
                 }}
                 options={[
-                  { value: 'new', label: 'New deck' },
-                  { value: 'existing', label: 'Existing deck' },
+                  { value: 'new', label: 'A new deck' },
+                  { value: 'existing', label: 'A deck I have' },
                 ]}
-                className="w-full [&>button]:flex-1 [&>button]:justify-center"
+                className="flex w-full [&>button]:flex-1 [&>button]:justify-center"
               />
               {target === 'new' ? (
                 <Input id="new-deck-name" label="Deck name" value={newDeckName} error={deckError} placeholder="e.g. Biology — Cells" onChange={(e) => { setNewDeckName(e.target.value); setDeckError(null); }} />
@@ -452,51 +455,57 @@ export function ImportPage() {
                   ))}
                 </Select>
               ) : (
-                <p className="text-sm text-muted">You don’t have any decks yet — create a new one.</p>
+                <p className="text-sm text-muted">You don’t have any decks yet — make a new one.</p>
               )}
               {deckError && target === 'existing' && (
                 <p role="alert" className="text-xs font-medium text-danger">
                   {deckError}
                 </p>
               )}
-              {target === 'existing' && deckId && existingKeys.size > 0 && <p className="text-xs text-muted">Cards already in this deck are flagged as duplicates.</p>}
-              <div className="space-y-2 border-t border-border pt-4">
-                <Button className="w-full" loading={importing} disabled={!selectedCount} onClick={() => doImport(true)}>
-                  Import {plural(selectedCount, 'selected card')}
+              {target === 'existing' && deckId && existingKeys.size > 0 && <p className="text-xs text-muted">Cards already in this deck show as duplicates.</p>}
+              <Button className="w-full" size="lg" loading={importing} disabled={!selectedCount} onClick={() => doImport(true)}>
+                Add {plural(selectedCount, 'card')}
+              </Button>
+              <Button className="w-full" variant="ghost" onClick={() => setConfirmCancel(true)}>
+                Cancel
+              </Button>
+            </div>
+
+            <Disclosure summary="More options" hint="Import every valid card, remove duplicates, error report">
+              <div className="-mx-2 space-y-1">
+                <Button variant="ghost" size="sm" className="w-full justify-start" icon={<CheckCircle2 className="h-4 w-4" />} disabled={!stats.valid || importing} onClick={() => doImport(false)}>
+                  Import all {stats.valid} valid cards
                 </Button>
-                <Button className="w-full" variant="outline" disabled={!stats.valid || importing} onClick={() => doImport(false)}>
-                  Import all {stats.valid} valid
+                {stats.duplicates > 0 && (
+                  <Button variant="ghost" size="sm" className="w-full justify-start" icon={<CopyX className="h-4 w-4" />} onClick={() => setCards((prev) => revalidate(prev.filter((c) => c.status !== 'duplicate'), existingKeys))}>
+                    Remove duplicates
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-full justify-start"
+                  icon={<FileDown className="h-4 w-4" />}
+                  onClick={() => downloadText(errorReport(), `foundy-import-report-${new Date().toISOString().slice(0, 10)}.txt`)}
+                >
+                  Download error report
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-full justify-start"
+                  icon={<ClipboardCopy className="h-4 w-4" />}
+                  onClick={async () => {
+                    const t = skippedContent();
+                    if (!t) toast.info('Nothing is being skipped');
+                    else if (await copyText(t)) toast.success('Skipped content copied', 'Fix it in your editor and import again.');
+                    else toast.error('Copy failed');
+                  }}
+                >
+                  Copy skipped content
                 </Button>
               </div>
-            </div>
-            <div className="panel space-y-1 p-3">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full justify-start"
-                icon={<FileDown className="h-4 w-4" />}
-                onClick={() => downloadText(errorReport(), `foundy-import-report-${new Date().toISOString().slice(0, 10)}.txt`)}
-              >
-                Download error report
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full justify-start"
-                icon={<ClipboardCopy className="h-4 w-4" />}
-                onClick={async () => {
-                  const t = skippedContent();
-                  if (!t) toast.info('Nothing is being skipped');
-                  else if (await copyText(t)) toast.success('Skipped content copied', 'Fix it in your editor and import again.');
-                  else toast.error('Copy failed');
-                }}
-              >
-                Copy skipped content
-              </Button>
-              <Button variant="ghost" size="sm" className="w-full justify-start text-danger hover:text-danger" icon={<XCircle className="h-4 w-4" />} onClick={() => setConfirmCancel(true)}>
-                Cancel import
-              </Button>
-            </div>
+            </Disclosure>
           </aside>
         </div>
 
@@ -516,24 +525,30 @@ export function ImportPage() {
   /* ------------------------------ Step: source ----------------------------- */
   return (
     <div>
-      <PageHeader eyebrow="Foundy QuickImport" title="Import cards" description="Turn a whole document into flashcards in one go. Files are processed entirely in your browser." />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="mx-auto max-w-3xl">
+        <PageHeader title="Import cards" description="Paste your notes or upload a file. You’ll check every card before anything is saved." />
         <div className="min-w-0 space-y-4">
+          {decks && decks.length > 0 && params.get('deck') && (
+            <p className="text-sm text-muted">
+              Adding to <Badge tone="accent">{decks.find((d) => d.id === params.get('deck'))?.name ?? 'selected deck'}</Badge> — you can change this in the next step.
+            </p>
+          )}
           <Segmented
             label="Import source"
             value={tab}
             onChange={setTab}
             options={[
               { value: 'paste', label: 'Paste text', icon: <ClipboardCopy className="h-4 w-4" aria-hidden /> },
-              { value: 'file', label: 'Upload file', icon: <FileUp className="h-4 w-4" aria-hidden /> },
+              { value: 'file', label: 'Upload a file', icon: <FileUp className="h-4 w-4" aria-hidden /> },
             ]}
+            className="flex w-full sm:inline-flex sm:w-auto [&>button]:flex-1 [&>button]:justify-center"
           />
 
           {blockingIssue && (
             <div role="alert" className="flex items-start gap-3 rounded-xl border border-danger/30 bg-danger/5 p-4 text-sm">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />
-              <div>
-                <p className="font-medium">{result?.source ? `Couldn’t import from “${result.source}”` : 'Nothing to import'}</p>
+              <div className="min-w-0">
+                <p className="break-words font-medium">{result?.source ? `Couldn’t import from “${result.source}”` : 'Nothing to import'}</p>
                 <p className="mt-0.5 text-muted">{blockingIssue.message}</p>
                 {docIssues
                   .filter((i) => i !== blockingIssue && i.content)
@@ -548,31 +563,31 @@ export function ImportPage() {
           )}
 
           {tab === 'paste' ? (
-            <div className="panel p-5">
+            <div className="panel p-4 sm:p-5">
               <Textarea
-                label="Paste your questions and answers"
-                rows={16}
+                label="Your questions and answers"
+                rows={10}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                className="font-mono text-[13px]"
-                placeholder={'QUESTION: What is osmosis?\nANSWER: The net movement of water molecules through a partially permeable membrane.\n\nQUESTION: What is the formula for force?\nANSWER: F = ma'}
+                className="min-h-[220px] font-mono sm:min-h-[320px] sm:text-[13px]"
+                placeholder={'QUESTION: What is osmosis?\nANSWER: Water moving through a membrane.\n\nQUESTION: What is the formula for force?\nANSWER: F = ma'}
                 spellCheck={false}
-                hint={text ? `${text.split(/\r?\n/).length.toLocaleString()} lines` : 'Tip: ask an AI assistant to format your notes with the prompt on the right.'}
+                hint={text ? `${text.split(/\r?\n/).length.toLocaleString()} lines` : 'Start each card with QUESTION: and ANSWER: and leave a blank line between cards.'}
               />
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 {text && (
                   <Button variant="ghost" onClick={() => setText('')}>
                     Clear
                   </Button>
                 )}
-                <Button onClick={parseText} loading={processing} disabled={!text.trim()}>
-                  Detect cards
+                <Button onClick={parseText} loading={processing} disabled={!text.trim()} icon={<ArrowRight className="h-4 w-4" />}>
+                  Preview cards
                 </Button>
               </div>
             </div>
           ) : (
             <div
-              className={cn('panel flex flex-col items-center justify-center border-2 border-dashed p-10 text-center transition-colors', dragOver ? 'border-accent bg-accent-soft/50' : 'border-border')}
+              className={cn('panel flex flex-col items-center justify-center border-2 border-dashed px-5 py-10 text-center transition-colors sm:p-10', dragOver ? 'border-accent bg-accent-soft/50' : 'border-border')}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragOver(true);
@@ -596,11 +611,12 @@ export function ImportPage() {
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent">
                     <Upload className="h-6 w-6" aria-hidden />
                   </div>
-                  <p className="mt-4 text-sm font-medium">Drag and drop a file here</p>
-                  <p className="mt-1 text-xs text-muted">TXT, Markdown, Word (.docx), PDF (with selectable text), CSV or Foundy JSON · up to 25 MB</p>
-                  <Button className="mt-4" variant="outline" onClick={() => fileRef.current?.click()}>
-                    Choose file
+                  <Button className="mt-4" onClick={() => fileRef.current?.click()}>
+                    Choose a file
                   </Button>
+                  <p className="mt-3 text-sm text-muted">
+                    <span className="hidden sm:inline coarse:!hidden">or drag and drop it here · </span>Word, PDF, TXT, Markdown, CSV or Foundy JSON, up to 25 MB
+                  </p>
                   <input
                     ref={fileRef}
                     type="file"
@@ -617,19 +633,13 @@ export function ImportPage() {
             </div>
           )}
 
-          <div className="flex items-start gap-2.5 rounded-xl border border-border bg-subtle/50 p-4 text-xs text-muted">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
-            <p>
-              Your documents never leave this device. Text is extracted locally (PDF.js and Mammoth run in your browser) and nothing is uploaded. Scanned PDFs without selectable text need OCR first. You’ll review every card before anything is saved.
-            </p>
-          </div>
-          {decks && decks.length > 0 && params.get('deck') && (
-            <p className="text-sm text-muted">
-              Importing into <Badge tone="accent">{decks.find((d) => d.id === params.get('deck'))?.name ?? 'selected deck'}</Badge> — you can change this in the next step.
-            </p>
-          )}
+          <p className="flex items-start gap-2 px-1 text-xs text-muted">
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" aria-hidden />
+            <span className="min-w-0">Private: files are read on this device and never uploaded. Scanned PDFs need selectable text.</span>
+          </p>
+
+          <FormatGuide />
         </div>
-        <FormatGuide />
       </div>
     </div>
   );

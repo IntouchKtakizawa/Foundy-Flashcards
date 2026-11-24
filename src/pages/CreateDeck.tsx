@@ -32,26 +32,27 @@ export function CreateDeckPage() {
 
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="Create a deck" description="Decks hold related flashcards. You can change everything later." />
+      <PageHeader title="New deck" description="Name it, then add cards. You can change anything later." />
       <form
-        className="panel p-5 sm:p-6"
+        className="panel p-4 sm:p-6"
         onSubmit={(e) => {
           e.preventDefault();
           void submit('cards');
         }}
       >
         <DeckForm values={values} onChange={(v) => { setValues(v); if (v.name.trim()) setNameError(null); }} nameError={nameError} autoFocus />
-        <div className="mt-6 flex flex-col-reverse gap-2 border-t border-border pt-5 sm:flex-row sm:justify-end">
-          <Button variant="ghost" onClick={() => navigate(-1)}>
+        <div className="mt-6 flex flex-col-reverse gap-2 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-end">
+          <Button variant="ghost" onClick={() => navigate(-1)} className="sm:mr-auto">
             Cancel
           </Button>
           <Button variant="outline" icon={<Upload className="h-4 w-4" />} loading={busy === 'import'} onClick={() => submit('import')}>
-            Create & import cards
+            Create, then import
           </Button>
           <Button type="submit" icon={<PenLine className="h-4 w-4" />} loading={busy === 'cards'}>
-            Create & add cards <ArrowRight className="h-4 w-4" aria-hidden />
+            Create, then add cards <ArrowRight className="h-4 w-4" aria-hidden />
           </Button>
         </div>
+        <p className="mt-3 text-xs text-muted sm:text-right">Import lets you paste many cards at once or upload a file.</p>
       </form>
     </div>
   );

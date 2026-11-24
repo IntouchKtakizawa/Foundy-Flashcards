@@ -15,11 +15,12 @@ const variants: Record<Variant, string> = {
 };
 
 const sizes: Record<Size, string> = {
-  sm: 'h-8 px-3 text-xs gap-1.5 rounded-lg',
-  md: 'h-10 px-4 text-sm gap-2 rounded-lg',
+  // Every size reaches 44px on touch screens (coarse pointer) for easy tapping.
+  sm: 'h-8 px-3 text-xs gap-1.5 rounded-lg coarse:h-11 coarse:px-3.5 coarse:text-sm',
+  md: 'h-10 px-4 text-sm gap-2 rounded-lg coarse:h-11',
   lg: 'h-12 px-5 text-[15px] gap-2 rounded-xl',
-  icon: 'h-10 w-10 rounded-lg',
-  'icon-sm': 'h-8 w-8 rounded-lg',
+  icon: 'h-10 w-10 rounded-lg coarse:h-11 coarse:w-11',
+  'icon-sm': 'h-8 w-8 rounded-lg coarse:h-11 coarse:w-11',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

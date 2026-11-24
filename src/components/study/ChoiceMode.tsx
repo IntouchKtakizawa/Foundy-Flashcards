@@ -9,7 +9,7 @@ import { buildChoiceQuestion, distinctAnswerCount, type ChoiceQuestion } from '@
 import { studyHref } from '@/lib/study/links';
 import { cn } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
-import { CardFace, Explanation, ModeProgress } from './CardFace';
+import { CardFace, Explanation, ModeProgress, StickyActions } from './CardFace';
 import { useStudyKeys } from './useStudyKeys';
 import type { ModeProps } from './types';
 
@@ -138,7 +138,7 @@ export function ChoiceMode({ cards, pool, deckIds, sessionId, onComplete }: Mode
     <div>
       <ModeProgress current={index} total={questions.length} label="Question" right={skipped > 0 ? <span>{skipped} card{skipped === 1 ? '' : 's'} skipped (no distinct options)</span> : undefined} />
 
-      <div className="panel flex min-h-[180px] flex-col items-center justify-center px-5 py-8 sm:px-10">
+      <div className="panel flex min-h-[min(180px,32dvh)] flex-col items-center justify-center px-5 py-6 sm:px-10 sm:py-8">
         <CardFace label="Question" text={q.question} image={card.questionImage} />
       </div>
 
@@ -184,14 +184,16 @@ export function ChoiceMode({ cards, pool, deckIds, sessionId, onComplete }: Mode
               {wasCorrect ? 'Correct!' : 'Not quite.'}
             </p>
             {card.explanation && <Explanation text={card.explanation} />}
-            <div className="flex justify-end">
-              <Button ref={nextRef} onClick={next}>
-                {index + 1 >= questions.length ? 'See results' : 'Next question'}
-              </Button>
-            </div>
           </div>
         )}
       </div>
+      {answered && (
+        <StickyActions>
+          <Button ref={nextRef} size="lg" className="w-full sm:ml-auto sm:flex sm:w-auto sm:min-w-[200px]" onClick={next}>
+            {index + 1 >= questions.length ? 'See results' : 'Next question'}
+          </Button>
+        </StickyActions>
+      )}
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         {prefs.keyboardShortcuts ? (

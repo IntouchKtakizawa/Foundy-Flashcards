@@ -71,7 +71,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4" onKeyDown={onKeyDown}>
+        <div className="fixed inset-0 z-50 flex items-end justify-center safe-x sm:items-center sm:p-4" onKeyDown={onKeyDown}>
           <motion.div
             className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
             initial={{ opacity: 0 }}
@@ -88,7 +88,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
             aria-labelledby={titleId}
             aria-describedby={description ? descId : undefined}
             className={cn(
-              'relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-elevated shadow-pop sm:rounded-2xl',
+              'relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-elevated shadow-pop sm:rounded-2xl',
               widths[size],
             )}
             initial={{ opacity: 0, y: 16, scale: 0.98 }}
@@ -108,13 +108,13 @@ export function Dialog({ open, onClose, title, description, children, footer, si
                 )}
               </div>
               {dismissible && (
-                <button onClick={onClose} className="-mr-1.5 rounded-lg p-1.5 text-muted hover:bg-subtle hover:text-fg" aria-label="Close dialog">
+                <button onClick={onClose} className="-mr-1.5 -mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-subtle hover:text-fg coarse:-mr-2.5 coarse:-mt-2 coarse:h-11 coarse:w-11" aria-label="Close dialog">
                   <X className="h-4 w-4" />
                 </button>
               )}
             </div>
             {children && <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>}
-            {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-surface/60 px-5 py-3 safe-bottom">{footer}</div>}
+            {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-surface/60 px-5 py-3 safe-bottom [&>button]:flex-1 sm:[&>button]:flex-none">{footer}</div>}
           </motion.div>
         </div>
       )}

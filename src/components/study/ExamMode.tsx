@@ -11,7 +11,7 @@ import { buildChoiceQuestion, distinctAnswerCount, type ChoiceQuestion } from '@
 import { cn, formatClock, pct, shuffle } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
 import type { Flashcard } from '@/types';
-import { CardFace } from './CardFace';
+import { CardFace, StickyActions } from './CardFace';
 import type { ModeProps } from './types';
 
 type QuestionType = 'written' | 'choice' | 'mixed';
@@ -238,7 +238,7 @@ function ExamRunner({ cards, pool, sessionId, onComplete, config }: ModeProps & 
               aria-current={i === index ? 'step' : undefined}
               aria-label={`Question ${i + 1}${done ? ', answered' : ', not answered'}`}
               className={cn(
-                'h-9 min-w-[36px] rounded-lg border px-2 text-xs font-semibold tabular-nums transition-colors',
+                'h-9 min-w-[36px] rounded-lg border px-2 text-xs font-semibold tabular-nums transition-colors coarse:h-11 coarse:min-w-[44px] coarse:text-sm',
                 i === index ? 'border-accent ring-2 ring-accent/30' : 'border-border',
                 done ? 'bg-accent-soft text-accent' : 'bg-surface text-muted hover:text-fg',
               )}
@@ -250,7 +250,7 @@ function ExamRunner({ cards, pool, sessionId, onComplete, config }: ModeProps & 
         })}
       </nav>
 
-      <div className="panel flex min-h-[180px] flex-col items-center justify-center px-5 py-8 sm:px-10">
+      <div className="panel flex min-h-[min(180px,32dvh)] flex-col items-center justify-center px-5 py-6 sm:px-10 sm:py-8">
         <CardFace label={q.type === 'choice' ? 'Multiple choice' : 'Written answer'} text={q.card.question} image={q.card.questionImage} />
       </div>
 
@@ -299,26 +299,21 @@ function ExamRunner({ cards, pool, sessionId, onComplete, config }: ModeProps & 
               autoComplete="off"
               spellCheck={false}
               placeholder="Type your answer"
-              className="input-base h-12 text-base"
+              className="input-base h-12 text-base sm:text-base"
             />
           </div>
         )}
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-2">
-          <Button variant="outline" icon={<ChevronLeft className="h-4 w-4" />} onClick={() => setIndex(index - 1)} disabled={index === 0}>
-            Previous
-          </Button>
-          <Button variant="outline" onClick={() => setIndex(index + 1)} disabled={index >= questions.length - 1}>
-            Next
-            <ChevronRight className="h-4 w-4" aria-hidden />
+      <StickyActions>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="icon" icon={<ChevronLeft className="h-5 w-5" />} onClick={() => setIndex(index - 1)} disabled={index === 0} aria-label="Previous question" className="h-12 w-12 coarse:h-12 coarse:w-12" />
+          <Button variant="outline" size="icon" icon={<ChevronRight className="h-5 w-5" />} onClick={() => setIndex(index + 1)} disabled={index >= questions.length - 1} aria-label="Next question" className="h-12 w-12 coarse:h-12 coarse:w-12" />
+          <Button size="lg" icon={<Send className="h-4 w-4" />} className="ml-auto flex-1 sm:flex-none" onClick={() => (answeredCount < questions.length ? setConfirmOpen(true) : submit())}>
+            Submit exam
           </Button>
         </div>
-        <Button icon={<Send className="h-4 w-4" />} onClick={() => (answeredCount < questions.length ? setConfirmOpen(true) : submit())}>
-          Submit exam
-        </Button>
-      </div>
+      </StickyActions>
 
       <ConfirmDialog
         open={confirmOpen}

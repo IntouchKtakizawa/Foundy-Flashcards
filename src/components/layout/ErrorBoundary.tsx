@@ -41,7 +41,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <RotateCcw className="h-4 w-4" aria-hidden /> Try again
           </button>
           <a href="./" className="inline-flex h-10 items-center rounded-lg border border-border px-4 text-sm font-medium hover:bg-subtle">
-            Dashboard
+            Home
           </a>
         </div>
       </div>

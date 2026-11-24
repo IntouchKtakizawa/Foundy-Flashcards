@@ -157,7 +157,7 @@ function MatchGame({ cards, sessionId, onComplete, onRestart }: ModeProps & { on
         animate={isWrong && !reducedMotion ? { x: [0, -6, 6, -4, 4, 0] } : { x: 0 }}
         transition={{ duration: 0.35 }}
         className={cn(
-          'flex min-h-[64px] w-full items-center gap-2 rounded-xl border p-3 text-left text-sm transition-colors',
+          'flex min-h-[56px] w-full items-center gap-2 rounded-xl border p-2.5 text-left text-sm transition-colors [overflow-wrap:anywhere] sm:min-h-[64px] sm:p-3',
           isMatched && 'border-success/40 bg-success/10 text-muted',
           !isMatched && isSelected && 'border-accent bg-accent-soft ring-2 ring-accent/30',
           !isMatched && !isSelected && isWrong && 'border-danger bg-danger/10',
@@ -194,12 +194,12 @@ function MatchGame({ cards, sessionId, onComplete, onRestart }: ModeProps & { on
         </div>
       </div>
 
-      <p className="mb-3 text-sm text-muted">Select a question, then the answer that matches it.</p>
+      <p className="mb-3 text-sm text-muted">Tap a question, then the answer that matches it.</p>
       <p className="sr-only" aria-live="polite">
         {announce}
       </p>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3">
         <div className="space-y-2" role="group" aria-label="Questions">
           {left.map((c) => tile('q', c))}
         </div>

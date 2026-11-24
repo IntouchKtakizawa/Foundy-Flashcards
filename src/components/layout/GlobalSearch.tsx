@@ -102,7 +102,7 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose: () => 
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onKey}
             placeholder="Search decks, cards and folders…"
-            className="input-base h-11 pl-9 text-[15px]"
+            className="input-base h-11 pl-9 text-base sm:text-[15px] coarse:text-base"
             role="combobox"
             aria-expanded={list.length > 0}
             aria-controls="global-search-results"
@@ -125,7 +125,7 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose: () => 
               aria-selected={i === active}
               onMouseEnter={() => setActive(i)}
               onClick={() => go(r)}
-              className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left', i === active ? 'bg-accent-soft' : 'hover:bg-subtle')}
+              className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left coarse:min-h-12', i === active ? 'bg-accent-soft' : 'hover:bg-subtle')}
             >
               <span className="flex h-7 w-7 shrink-0 items-center justify-center">{icon(r)}</span>
               <span className="min-w-0 flex-1">

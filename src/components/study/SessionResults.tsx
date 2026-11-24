@@ -34,7 +34,7 @@ export function SessionResults({ result, durationMs, deckIds, mode, onRestart }:
   const headline =
     result.total === 0 ? 'Session ended' : accuracy === null ? 'Nice work!' : accuracy >= 90 ? 'Excellent work!' : accuracy >= 70 ? 'Good progress!' : 'Keep going — practice pays off.';
 
-  const linkBtn = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors';
+  const linkBtn = 'inline-flex h-10 coarse:h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors';
 
   return (
     <div className="mx-auto max-w-3xl">

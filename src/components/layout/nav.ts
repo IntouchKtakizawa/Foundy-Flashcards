@@ -1,19 +1,28 @@
-import { ChartColumn, GraduationCap, Info, LayoutDashboard, Layers, Settings, SquarePlus, Upload, type LucideIcon } from 'lucide-react';
+import { ChartColumn, GraduationCap, House, Info, Layers, Settings, Upload, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   to: string;
   label: string;
+  /** Shorter label for the mobile bottom bar. */
+  short?: string;
   icon: LucideIcon;
   end?: boolean;
 }
 
+/**
+ * The five places people actually go. "Create deck" lives on Home and Decks as a
+ * button rather than a destination, which keeps the menu short.
+ */
 export const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/decks', label: 'My Decks', icon: Layers, end: true },
-  { to: '/decks/new', label: 'Create Deck', icon: SquarePlus },
-  { to: '/import', label: 'Import Cards', icon: Upload },
+  { to: '/', label: 'Home', icon: House, end: true },
+  { to: '/decks', label: 'My decks', short: 'Decks', icon: Layers },
   { to: '/study', label: 'Study', icon: GraduationCap },
-  { to: '/stats', label: 'Statistics', icon: ChartColumn },
+  { to: '/import', label: 'Import cards', short: 'Import', icon: Upload },
+  { to: '/stats', label: 'Progress', icon: ChartColumn },
+];
+
+/** Shown smaller, at the bottom of the sidebar (and in the phone top bar). */
+export const SECONDARY_NAV: NavItem[] = [
   { to: '/settings', label: 'Settings', icon: Settings },
-  { to: '/about', label: 'About Foundy', icon: Info },
+  { to: '/about', label: 'About', icon: Info },
 ];

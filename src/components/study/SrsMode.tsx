@@ -8,7 +8,7 @@ import { cn, formatInterval } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
 import { useToast } from '@/state/toast';
 import type { Flashcard, Grade } from '@/types';
-import { CardFace, Explanation, HintBox, ModeProgress } from './CardFace';
+import { CARD_MIN_H, CardFace, Explanation, HintBox, ModeProgress, StickyActions } from './CardFace';
 import { useStudyKeys } from './useStudyKeys';
 import type { ModeProps } from './types';
 
@@ -129,7 +129,10 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
         </div>
       </div>
 
-      <div className="panel flex min-h-[280px] flex-col items-center justify-center px-5 py-8 sm:px-10">
+      <div
+        className={cn('panel flex flex-col items-center justify-center px-5 py-6 sm:px-10 sm:py-8', CARD_MIN_H, !revealed && 'cursor-pointer')}
+        onClick={() => !revealed && setRevealed(true)}
+      >
         <CardFace label="Question" text={card.question} image={card.questionImage} />
         {showHint && card.hint && <HintBox text={card.hint} />}
         {revealed && (
@@ -141,7 +144,7 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
         )}
       </div>
 
-      <div className="mt-4">
+      <StickyActions>
         {!revealed ? (
           <Button size="lg" className="w-full" onClick={() => setRevealed(true)}>
             Show answer
@@ -154,7 +157,7 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
                 type="button"
                 disabled={busy}
                 onClick={() => grade(g)}
-                className={cn('flex min-h-[56px] flex-col items-center justify-center rounded-xl border bg-surface px-3 py-2 transition-colors disabled:opacity-50', GRADE_STYLE[g])}
+                className={cn('flex min-h-[56px] flex-col items-center justify-center rounded-xl border bg-surface px-3 py-2 transition-colors disabled:opacity-50 coarse:min-h-[60px]', GRADE_STYLE[g])}
               >
                 <span className="text-sm font-semibold">{GRADE_LABELS[g]}</span>
                 <span className="text-xs text-muted">
@@ -165,7 +168,7 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
             ))}
           </div>
         )}
-      </div>
+      </StickyActions>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         {prefs.keyboardShortcuts ? (

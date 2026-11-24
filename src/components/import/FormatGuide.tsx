@@ -3,6 +3,7 @@ import { AI_PROMPT, BLANK_CSV, BLANK_TEXT, EXAMPLE_CSV, EXAMPLE_TEXT, buildDocxT
 import { copyText, downloadBlob, downloadText } from '@/lib/utils';
 import { useToast } from '@/state/toast';
 import { Button } from '@/components/ui/Button';
+import { Disclosure } from '@/components/ui/misc';
 
 export function FormatGuide() {
   const toast = useToast();
@@ -21,12 +22,11 @@ export function FormatGuide() {
   };
 
   return (
-    <aside className="space-y-4" aria-label="QuickImport format guide">
-      <section className="panel p-5">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <FileText className="h-4 w-4 text-accent" aria-hidden /> QuickImport format
-        </h2>
-        <p className="mt-1 text-sm text-muted">One card per block. Leave a blank line between cards.</p>
+    <div className="space-y-3" aria-label="Help with the import format">
+      <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">Need help?</h2>
+
+      <Disclosure summary="How to write cards" hint="The QUESTION: / ANSWER: format, with an example" icon={<FileText className="h-4 w-4" />}>
+        <p className="text-sm text-muted">One card per block. Leave a blank line between cards.</p>
         <pre className="mt-3 max-h-64 overflow-auto rounded-lg border border-border bg-subtle p-3 font-mono text-[12px] leading-relaxed text-fg">
           {`QUESTION: What is osmosis?
 ANSWER: The net movement of water
@@ -47,16 +47,22 @@ TAGS: Biology, Cells`}
           <li>• Optional: HINT, EXPLANATION, TAGS, ALIASES (accepted answers, separated by |).</li>
           <li>• Markdown and maths such as <code className="font-mono">$F = ma$</code> are kept.</li>
         </ul>
-        <Button variant="soft" size="sm" className="mt-4 w-full" icon={<ClipboardCopy className="h-3.5 w-3.5" />} onClick={() => copy(EXAMPLE_TEXT, 'Template')}>
-          Copy template
+        <Button variant="soft" size="sm" className="mt-4 w-full sm:w-auto" icon={<ClipboardCopy className="h-3.5 w-3.5" />} onClick={() => copy(EXAMPLE_TEXT, 'Template')}>
+          Copy example
         </Button>
-      </section>
+      </Disclosure>
 
-      <section className="panel p-5">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <Download className="h-4 w-4 text-accent" aria-hidden /> Templates
-        </h2>
-        <div className="mt-3 grid grid-cols-[auto_1fr_1fr] items-center gap-x-2 gap-y-2 text-sm">
+      <Disclosure summary="Turn notes into cards with AI" hint="Copy a ready-made prompt for any AI assistant" icon={<Bot className="h-4 w-4" />}>
+        <p className="text-sm text-muted">
+          Paste this prompt into ChatGPT, Claude, Gemini or similar together with your notes, then paste the reply here. Foundy never sends your material anywhere — always check AI-written cards for accuracy.
+        </p>
+        <Button variant="soft" size="sm" className="mt-3 w-full sm:w-auto" icon={<ClipboardCopy className="h-3.5 w-3.5" />} onClick={() => copy(AI_PROMPT, 'AI prompt')}>
+          Copy AI prompt
+        </Button>
+      </Disclosure>
+
+      <Disclosure summary="Download a template" hint="Blank or example files in TXT, Word and CSV" icon={<Download className="h-4 w-4" />}>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-2 gap-y-2 text-sm">
           <span />
           <span className="text-xs font-medium text-muted">Blank</span>
           <span className="text-xs font-medium text-muted">Example</span>
@@ -78,19 +84,7 @@ TAGS: Biology, Cells`}
             </div>
           ))}
         </div>
-      </section>
-
-      <section className="panel p-5">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <Bot className="h-4 w-4 text-accent" aria-hidden /> Use any AI assistant
-        </h2>
-        <p className="mt-1 text-sm text-muted">
-          Copy this prompt into ChatGPT, Claude, Gemini or similar together with your notes, then paste the reply here. Foundy never sends your material anywhere — and always check AI-written cards for accuracy.
-        </p>
-        <Button variant="soft" size="sm" className="mt-3 w-full" icon={<ClipboardCopy className="h-3.5 w-3.5" />} onClick={() => copy(AI_PROMPT, 'AI prompt')}>
-          Copy AI prompt
-        </Button>
-      </section>
-    </aside>
+      </Disclosure>
+    </div>
   );
 }

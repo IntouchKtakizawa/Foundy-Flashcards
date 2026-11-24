@@ -137,12 +137,12 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
 
   const meta = MODE_META[mode];
   const header = (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <Link to="/study" className="rounded-lg p-1.5 text-muted hover:bg-subtle hover:text-fg" aria-label="Back to study options">
+    <div className="mb-4 flex items-center justify-between gap-3 sm:mb-5">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <Link to="/study" className="-ml-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-subtle hover:text-fg coarse:h-11 coarse:w-11" aria-label="Back to study options">
           <ChevronLeft className="h-5 w-5" />
         </Link>
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+        <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent sm:flex">
           <meta.icon className="h-[18px] w-[18px]" aria-hidden />
         </span>
         <div className="min-w-0">
@@ -155,7 +155,7 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
           </p>
         </div>
       </div>
-      {state.status === 'ready' && !result && cardCount > 0 && <Badge tone="accent">{plural(cardCount, 'card')}</Badge>}
+      {state.status === 'ready' && !result && cardCount > 0 && <Badge tone="accent" className="shrink-0">{plural(cardCount, 'card')}</Badge>}
     </div>
   );
 
@@ -176,7 +176,7 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
         title="Deck not found"
         description="The deck for this session doesn't exist on this device. It may have been deleted, or the link came from another device."
         action={
-          <Link to="/study" className="inline-flex h-10 items-center rounded-lg bg-accent px-4 text-sm font-medium text-accent-fg hover:bg-accent-strong">
+          <Link to="/study" className="inline-flex h-10 items-center rounded-lg coarse:h-11 bg-accent px-4 text-sm font-medium text-accent-fg hover:bg-accent-strong">
             Choose decks to study
           </Link>
         }
@@ -227,7 +227,7 @@ function EmptySession({
   onStudyAhead: () => void;
 }) {
   const deckIds = state.decks.map((d) => d.id);
-  const linkCls = 'inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-medium transition-colors';
+  const linkCls = 'inline-flex h-10 coarse:h-11 items-center justify-center rounded-lg px-4 text-sm font-medium transition-colors';
 
   if (state.pool.length === 0) {
     return (
