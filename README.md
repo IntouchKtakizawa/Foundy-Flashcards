@@ -64,9 +64,7 @@ Optional build-time variables (see `.env.example`): `BASE_PATH`, `VITE_DEVFOUNDY
 
 The app is a static site and uses hash-based routing, so deep links work on any static host without rewrite rules.
 
-**GitHub Pages** — run `npm run deploy:gh-pages`. It typechecks, tests, builds with `BASE_PATH=/<repo>/` and publishes `dist/` to the `gh-pages` branch (Pages source: *Deploy from a branch → gh-pages / root*).
-
-To deploy automatically on every push instead, copy [`docs/github-pages-workflow.yml`](docs/github-pages-workflow.yml) to `.github/workflows/deploy.yml` and switch *Pages → Source* to **GitHub Actions**. It typechecks, tests, builds with `BASE_PATH=/<repo>/` and deploys on each push to `main`. (Pushing workflow files requires a GitHub token with the `workflow` scope.)
+**GitHub Pages** — `.github/workflows/deploy.yml` typechecks, tests, builds with `BASE_PATH=/<repo>/` and deploys automatically on every push to `main` (*Settings → Pages → Source: GitHub Actions*). Pull requests are typechecked, tested and built but not deployed. For a manual deploy without Actions, `npm run deploy:gh-pages` publishes `dist/` to a `gh-pages` branch instead.
 
 **Cloudflare Pages** — build command `npm run build`, output directory `dist`, environment variable `NODE_VERSION=22`. `public/_headers` adds security headers.
 

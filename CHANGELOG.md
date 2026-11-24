@@ -18,4 +18,4 @@ First public release.
 - Installable offline PWA with update prompt.
 - IndexedDB schema v2 with migration, persistent-storage request, error boundaries, toasts, skeleton loading states and accessible dialogs/menus.
 - Automated tests for the parser, file formats, FSRS scheduling, answer comparison, multiple choice, analytics, Markdown sanitisation, persistence and backup/restore.
-- GitHub Pages deploy script (`npm run deploy:gh-pages`) and Cloudflare Pages headers.
+- GitHub Actions workflow that tests and deploys to GitHub Pages on every push, a manual `npm run deploy:gh-pages` fallback, and Cloudflare Pages headers.
