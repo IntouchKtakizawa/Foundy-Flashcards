@@ -12,6 +12,7 @@ import { Input, Textarea } from '@/components/ui/Field';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Disclosure, EmptyState, Kbd, Segmented, Skeleton } from '@/components/ui/misc';
 import { MarkdownView } from '@/components/card/MarkdownView';
+import { FlipPanel } from '@/components/study/CardFace';
 import { ImageField } from '@/components/card/ImageField';
 import { DeckGlyph } from '@/components/deck/deckVisuals';
 
@@ -231,6 +232,7 @@ export function CardEditorPage() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
         <form
           className="panel min-w-0 space-y-4 p-4 sm:p-5"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             void save(!isEdit);
@@ -242,7 +244,7 @@ export function CardEditorPage() {
             id="card-question"
             label="Question"
             required
-            rows={4}
+            rows={3}
             autoFocus
             value={form.question}
             error={errors.question}
@@ -254,7 +256,7 @@ export function CardEditorPage() {
             id="card-answer"
             label="Answer"
             required
-            rows={4}
+            rows={3}
             value={form.answer}
             error={errors.answer}
             placeholder="The mitochondrion."
@@ -331,7 +333,7 @@ export function CardEditorPage() {
                   { value: 'answer', label: 'Answer' },
                 ]}
               />
-              <div className={cn('panel flex min-h-[200px] flex-col items-center justify-center p-5 text-center shadow-pop sm:min-h-[260px] sm:p-6', side === 'answer' && 'border-accent/40')} aria-live="polite">
+              <FlipPanel action={side === 'question' ? 'Tap to show answer' : 'Tap to show question'} onFlip={() => setSide(side === 'question' ? 'answer' : 'question')} className={cn('shadow-pop', side === 'answer' && 'border-accent/40')}>
                 <p className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted">{side}</p>
                 {preview.text || preview.image ? (
                   <MarkdownView source={preview.text} image={preview.image} className="w-full text-base sm:text-lg" />
@@ -344,7 +346,7 @@ export function CardEditorPage() {
                     <MarkdownView source={form.explanation} />
                   </div>
                 )}
-              </div>
+              </FlipPanel>
             </div>
           </details>
           {added.length > 0 && (

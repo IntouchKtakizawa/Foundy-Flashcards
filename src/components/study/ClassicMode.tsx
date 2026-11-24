@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Flag, Lightbulb, RotateCcw, Shuffle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Kbd } from '@/components/ui/misc';
@@ -7,7 +6,7 @@ import { logReview, setCardFlag } from '@/db/repo';
 import { usePreferences } from '@/state/preferences';
 import { cn, shuffle } from '@/lib/utils';
 import type { Flashcard } from '@/types';
-import { CARD_MIN_H, CardFace, Explanation, HintBox, ModeProgress, StickyActions } from './CardFace';
+import { CardFace, Explanation, FlipPanel, HintBox, ModeProgress, StickyActions } from './CardFace';
 import { useSwipe } from './useSwipe';
 import { useStudyKeys } from './useStudyKeys';
 import type { ModeProps } from './types';
@@ -94,15 +93,7 @@ export function ClassicMode({ cards, sessionId, onComplete }: ModeProps) {
   const back = reversed ? { label: 'Question', text: card.question, image: card.questionImage } : { label: 'Answer', text: card.answer, image: card.answerImage };
 
   const assessed = Object.keys(assess).length;
-  const faceClass = cn('flex flex-col items-center justify-center px-5 py-6 sm:px-10 sm:py-8', CARD_MIN_H);
-  const cardLabel = flipped ? `${back.label} side. Activate to show the ${front.label.toLowerCase()}.` : `${front.label} side. Activate to reveal the ${back.label.toLowerCase()}.`;
-
-  const onCardKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      flip();
-    }
-  };
+  const face = flipped ? back : front;
 
   return (
     <div>
@@ -134,37 +125,15 @@ export function ClassicMode({ cards, sessionId, onComplete }: ModeProps) {
         )}
       </div>
 
+      {/* Tap the card to flip it; on touch screens swipe left/right to move between cards. */}
       <div {...swipe.handlers} style={swipe.style}>
-      {reducedMotion ? (
-        <div role="button" tabIndex={0} aria-label={cardLabel} onClick={flip} onKeyDown={onCardKey} className="panel cursor-pointer select-none">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={`${card.id}-${flipped}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className={faceClass}>
-              {flipped ? (
-                <CardFace label={back.label} text={back.text} image={back.image}>
-                  <Explanation text={card.explanation} />
-                </CardFace>
-              ) : (
-                <CardFace label={front.label} text={front.text} image={front.image} />
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      ) : (
-        <div className="flip-scene">
-          <div role="button" tabIndex={0} aria-label={cardLabel} onClick={flip} onKeyDown={onCardKey} className={cn('flip-card grid cursor-pointer select-none rounded-xl', flipped && 'is-flipped')}>
-            <div className={cn('flip-face panel [grid-area:1/1]', faceClass)} aria-hidden={flipped}>
-              <CardFace label={front.label} text={front.text} image={front.image} />
-            </div>
-            <div className={cn('flip-face flip-back panel [grid-area:1/1]', faceClass)} aria-hidden={!flipped}>
-              <CardFace label={back.label} text={back.text} image={back.image}>
-                <Explanation text={card.explanation} />
-              </CardFace>
-            </div>
-          </div>
-        </div>
-      )}
+        <FlipPanel action={`Tap to show ${(flipped ? front : back).label.toLowerCase()}`} onFlip={flip}>
+          <CardFace label={face.label} text={face.text} image={face.image}>
+            {flipped && <Explanation text={card.explanation} />}
+          </CardFace>
+        </FlipPanel>
       </div>
-      <p className="mt-2 text-center text-xs text-muted coarse:block hidden">Tap the card to flip · swipe to move between cards</p>
+      <p className="mt-2 hidden text-center text-xs text-muted coarse:block">Swipe left or right to move between cards</p>
 
       {showHint && card.hint && <HintBox text={card.hint} />}
 
@@ -183,9 +152,7 @@ export function ClassicMode({ cards, sessionId, onComplete }: ModeProps) {
               </Button>
             </div>
           ) : (
-            <Button size="lg" onClick={flip} className="flex-1">
-              Show {back.label.toLowerCase()}
-            </Button>
+            <p className="flex-1 text-center text-sm text-muted">Tap the card to see the {back.label.toLowerCase()}</p>
           )}
           <Button variant="outline" size="icon" onClick={() => go(1)} disabled={index >= order.length - 1} aria-label="Next card" className={cn('h-12 w-12 coarse:h-12 coarse:w-12', flipped && 'max-sm:hidden')}>
             <ChevronRight className="h-5 w-5" />

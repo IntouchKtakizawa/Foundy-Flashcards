@@ -8,7 +8,7 @@ import { cn, formatInterval } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
 import { useToast } from '@/state/toast';
 import type { Flashcard, Grade } from '@/types';
-import { CARD_MIN_H, CardFace, Explanation, HintBox, ModeProgress, StickyActions } from './CardFace';
+import { CardFace, Explanation, FlipPanel, HintBox, ModeProgress, StickyActions } from './CardFace';
 import { useStudyKeys } from './useStudyKeys';
 import type { ModeProps } from './types';
 
@@ -129,27 +129,16 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
         </div>
       </div>
 
-      <div
-        className={cn('panel flex flex-col items-center justify-center px-5 py-6 sm:px-10 sm:py-8', CARD_MIN_H, !revealed && 'cursor-pointer')}
-        onClick={() => !revealed && setRevealed(true)}
-      >
-        <CardFace label="Question" text={card.question} image={card.questionImage} />
-        {showHint && card.hint && <HintBox text={card.hint} />}
-        {revealed && (
-          <div className="mt-6 w-full border-t border-border pt-6" aria-live="polite">
-            <CardFace label="Answer" text={card.answer} image={card.answerImage}>
-              <Explanation text={card.explanation} />
-            </CardFace>
-          </div>
-        )}
-      </div>
+      <FlipPanel action={revealed ? 'Tap to show question' : 'Tap to show answer'} onFlip={() => setRevealed((value) => !value)}>
+        <CardFace label={revealed ? 'Answer' : 'Question'} text={revealed ? card.answer : card.question} image={revealed ? card.answerImage : card.questionImage}>
+          {revealed && <Explanation text={card.explanation} />}
+        </CardFace>
+      </FlipPanel>
+      {showHint && card.hint && <HintBox text={card.hint} />}
 
-      <StickyActions>
-        {!revealed ? (
-          <Button size="lg" className="w-full" onClick={() => setRevealed(true)}>
-            Show answer
-          </Button>
-        ) : (
+      {/* Grade buttons stick to the bottom of the screen on phones, in thumb reach. */}
+      {revealed && (
+        <StickyActions>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="How well did you remember?">
             {GRADES.map((g) => (
               <button
@@ -167,8 +156,8 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
               </button>
             ))}
           </div>
-        )}
-      </StickyActions>
+        </StickyActions>
+      )}
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         {prefs.keyboardShortcuts ? (

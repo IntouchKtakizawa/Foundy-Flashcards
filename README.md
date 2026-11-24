@@ -26,7 +26,7 @@ Foundy Flashcards is a free, privacy-first flashcard app by **DevFoundy**. It he
 - **Offline PWA** — installable, works fully offline (studying, creating and importing). Updates never touch your data.
 - **Works on every device** — phones (portrait and landscape), tablets and desktops from 320px to 1920px wide. A thumb-reach bottom bar on phones, 44px tap targets on touch screens, swipe and tap in study sessions, 16px inputs so iOS doesn't zoom, and safe-area support for notched phones.
 - **Simple by default** — each screen leads with its main action (Study, Add cards, Import); folders, filters, multi-select, exam settings and advanced options sit behind "Filters", "Select" and "More options".
-- **Accessible** — keyboard navigation, visible focus, screen-reader labels, accessible dialogs, reduced-motion support, colour-independent feedback, light/dark/system themes and six accent colours.
+- **Accessible** — keyboard navigation, visible focus, screen-reader labels, accessible dialogs, reduced-motion support, colour-independent feedback, light/dark/system themes and seven accent colours.
 
 ## Technology
 
