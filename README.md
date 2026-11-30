@@ -101,6 +101,15 @@ Each card is validated independently: a document with 100 cards and 7 mistakes i
 - Imported content is untrusted: Markdown is rendered through DOMPurify, a strict Content-Security-Policy is injected into production builds, JSON and backups are schema-checked, and oversized files are rejected.
 - The app asks the browser for persistent storage. Clearing site data still deletes everything, so the app reminds users to export backups.
 
+## Keeping your flashcards safe
+
+Because Foundy stores your data in your browser, treat a full backup as your recovery copy:
+
+- Export a complete backup before clearing browser data, changing devices, or reinstalling the browser.
+- Keep a copy somewhere separate from your browser (for example, your Documents folder or a trusted personal drive).
+- Restore using **merge** to combine existing data, or **replace** only when you intend to overwrite it. Export your current data first if in doubt.
+- Keep using the same browser profile and site address for normal study sessions. Private browsing sessions may discard local data when closed.
+
 ## Project structure
 
 ```text
