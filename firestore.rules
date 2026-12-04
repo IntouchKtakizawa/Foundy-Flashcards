@@ -91,6 +91,13 @@ service cloud.firestore {
           && d.chunkCount is int && d.chunkCount >= 0 && d.chunkCount <= 40
           && d.visibility in ['private', 'unlisted', 'public'];
       }
+      // Timestamps must come from the server, so nobody can pin a deck to the
+      // top of Explore with a made-up future publishedAt.
+      function serverTimes(d, before) {
+        return (d.get('publishedAt', null) == before.get('publishedAt', null) || d.publishedAt == request.time)
+          && (d.get('createdAt', null) == before.get('createdAt', null) || d.createdAt == request.time)
+          && (d.get('updatedAt', null) == before.get('updatedAt', null) || d.updatedAt == request.time);
+      }
 
       // Reading by exact link: allowed for public and unlisted decks. A missing
       // document reveals nothing, so `get` on it is allowed (used to claim links).
@@ -102,6 +109,7 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && validDeck(request.resource.data)
+        && serverTimes(request.resource.data, {})
         && request.resource.data.hidden == false
         && request.resource.data.featured == false
         && request.resource.data.reportCount == 0;
@@ -113,6 +121,7 @@ service cloud.firestore {
         && request.resource.data.hidden == resource.data.hidden
         && request.resource.data.featured == resource.data.featured
         && request.resource.data.reportCount == resource.data.reportCount
+        && serverTimes(request.resource.data, resource.data)
         && validDeck(request.resource.data);
 
       // A report: exactly +1 to reportCount, written in the same batch as the

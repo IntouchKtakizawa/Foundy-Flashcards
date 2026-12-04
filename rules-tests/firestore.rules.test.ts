@@ -190,3 +190,11 @@ describe.skipIf(!hasEmulator)('shared decks', () => {
     await assertFails(b.commit());
   });
 });
+
+describe.skipIf(!hasEmulator)('explore ranking', () => {
+  it('refuses client-made publish dates', async () => {
+    await assertFails(setDoc(doc(alice(), 'publicDecks/fake-hhhhhh'), { ...deckDoc('fake-hhhhhh', 'alice'), publishedAt: new Date('2099-01-01') }));
+    await assertSucceeds(setDoc(doc(alice(), 'publicDecks/real-iiiiii'), { ...deckDoc('real-iiiiii', 'alice'), publishedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(alice(), 'publicDecks/real-iiiiii'), { publishedAt: new Date('2099-01-01') }));
+  });
+});
