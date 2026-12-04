@@ -8,6 +8,8 @@ import { UpdatePrompt } from './UpdatePrompt';
 import { usePreferences } from '@/state/preferences';
 import { cn, isTypingTarget } from '@/lib/utils';
 import { Kbd } from '@/components/ui/misc';
+import { AccountMenu } from '@/components/account/AccountMenu';
+import { useAuth } from '@/state/auth';
 
 function useOnline() {
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -30,6 +32,9 @@ export function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const location = useLocation();
   const online = useOnline();
+  const { cloudEnabled } = useAuth();
+  // The phone bar has room for five destinations; Import is reachable from Home and Decks.
+  const phoneNav = NAV_ITEMS.filter((i) => !(i as { hideOnPhone?: boolean }).hideOnPhone).slice(0, 5);
   // A study session is "focus mode" on phones: no top or bottom bars competing with the card.
   const isSession = location.pathname.startsWith('/study/session');
 
@@ -101,9 +106,14 @@ export function AppShell() {
           ))}
         </nav>
         <div className={cn('space-y-1 border-t border-border p-3', collapsed && 'px-2')}>
+          {cloudEnabled && (
+            <div className="pb-2">
+              <AccountMenu variant="sidebar" collapsed={collapsed} />
+            </div>
+          )}
           {!online && !collapsed && (
             <div className="mb-2 flex items-center gap-2 rounded-lg bg-warning/10 px-2.5 py-2 text-xs font-medium text-warning">
-              <WifiOff className="h-3.5 w-3.5" aria-hidden /> Offline — everything still works
+              <WifiOff className="h-3.5 w-3.5" aria-hidden /> Offline — everything still works{cloudEnabled ? ', changes sync later' : ''}
             </div>
           )}
           {SECONDARY_NAV.map((item) => (
@@ -145,6 +155,7 @@ export function AppShell() {
                 >
                   <Settings className="h-5 w-5" />
                 </NavLink>
+                <AccountMenu variant="topbar" />
               </div>
             </div>
           </header>
@@ -166,7 +177,7 @@ export function AppShell() {
       {!isSession && (
         <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 backdrop-blur safe-bottom safe-x md:hidden" aria-label="Main navigation">
           <div className="mx-auto grid max-w-lg grid-cols-5">
-            {NAV_ITEMS.map((item) => (
+            {phoneNav.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}

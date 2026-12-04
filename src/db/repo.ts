@@ -27,6 +27,8 @@ export interface DeckInput {
   icon?: DeckIcon;
   folderId?: string | null;
   tags?: string[];
+  /** Set when saving a copy of somebody else's shared deck. */
+  origin?: Deck['origin'];
 }
 
 export async function createDeck(input: DeckInput): Promise<Deck> {
@@ -44,6 +46,7 @@ export async function createDeck(input: DeckInput): Promise<Deck> {
     updatedAt: now,
     lastStudiedAt: null,
     lastOpenedAt: now,
+    ...(input.origin ? { origin: input.origin } : {}),
   };
   await db.decks.add(deck);
   return deck;
@@ -69,6 +72,8 @@ export async function duplicateDeck(id: string): Promise<Deck | null> {
     ...deck,
     id: uid(),
     name: `${deck.name} (copy)`,
+    // A copy is a new deck: it must not claim the original's sharing link.
+    share: null,
     archived: 0,
     createdAt: now,
     updatedAt: now,
@@ -367,8 +372,9 @@ export async function recordImport(entry: { source: string; format: ImportFormat
 export async function resetStudyStatistics(): Promise<void> {
   const now = Date.now();
   await db.transaction('rw', [db.reviews, db.sessions, db.cards, db.decks], async () => {
-    await db.reviews.clear();
-    await db.sessions.clear();
+    // Per-record deletes (not clear()) so the change reaches other devices.
+    await db.reviews.toCollection().delete();
+    await db.sessions.toCollection().delete();
     await db.cards.toCollection().modify((c) => {
       const srs = newSrsState(now);
       c.srs = srs;
@@ -379,16 +385,22 @@ export async function resetStudyStatistics(): Promise<void> {
   });
 }
 
+/**
+ * Delete every deck, card and statistic in the active workspace. In an
+ * account workspace the deletions are synced, so they also leave the cloud.
+ * Records are deleted one by one (not with clear()) so sync can see them.
+ */
 export async function deleteAllData(): Promise<void> {
-  await db.transaction('rw', [db.decks, db.cards, db.folders, db.reviews, db.sessions, db.preferences, db.imports, db.meta], async () => {
+  await db.transaction('rw', [db.decks, db.cards, db.folders, db.reviews, db.sessions, db.preferences, db.imports, db.meta, db.sharedRefs], async () => {
     await Promise.all([
-      db.decks.clear(),
-      db.cards.clear(),
-      db.folders.clear(),
-      db.reviews.clear(),
-      db.sessions.clear(),
-      db.preferences.clear(),
-      db.imports.clear(),
+      db.decks.toCollection().delete(),
+      db.cards.toCollection().delete(),
+      db.folders.toCollection().delete(),
+      db.reviews.toCollection().delete(),
+      db.sessions.toCollection().delete(),
+      db.preferences.toCollection().delete(),
+      db.imports.toCollection().delete(),
+      db.sharedRefs.toCollection().delete(),
       db.meta.clear(),
     ]);
   });

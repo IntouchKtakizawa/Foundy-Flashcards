@@ -1,10 +1,14 @@
-import { lazy, Suspense } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { AppShell } from '@/components/layout/AppShell';
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
 import { PreferencesProvider, usePreferences } from '@/state/preferences';
-import { ToastProvider } from '@/state/toast';
+import { ToastProvider, useToast } from '@/state/toast';
+import { AuthProvider, useAuth } from '@/state/auth';
+import { SyncProvider } from '@/state/sync';
+import { subscribeWorkspace, workspaceKey } from '@/db/database';
+import { AccountOnboarding } from '@/components/account/AccountOnboarding';
 import { Skeleton } from '@/components/ui/misc';
 import { DashboardPage } from '@/pages/Dashboard';
 import { DecksPage } from '@/pages/Decks';
@@ -19,6 +23,9 @@ const StudySessionPage = lazy(() => import('@/pages/study/StudySession').then((m
 const StatisticsPage = lazy(() => import('@/pages/Statistics').then((m) => ({ default: m.StatisticsPage })));
 const SettingsPage = lazy(() => import('@/pages/Settings').then((m) => ({ default: m.SettingsPage })));
 const AboutPage = lazy(() => import('@/pages/About').then((m) => ({ default: m.AboutPage })));
+const ExplorePage = lazy(() => import('@/pages/Explore').then((m) => ({ default: m.ExplorePage })));
+const SharedDeckPage = lazy(() => import('@/pages/SharedDeck').then((m) => ({ default: m.SharedDeckPage })));
+const SharedStudyPage = lazy(() => import('@/pages/SharedStudy').then((m) => ({ default: m.SharedStudyPage })));
 const NotFoundPage = lazy(() => import('@/pages/NotFound').then((m) => ({ default: m.NotFoundPage })));
 
 function PageFallback() {
@@ -54,6 +61,9 @@ function RoutedContent() {
             <Route path="stats" element={<StatisticsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="about" element={<AboutPage />} />
+            <Route path="explore" element={<ExplorePage />} />
+            <Route path="deck/:slug" element={<SharedDeckPage />} />
+            <Route path="deck/:slug/study" element={<SharedStudyPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
@@ -69,17 +79,51 @@ function MotionPreference({ children }: { children: React.ReactNode }) {
   return <MotionConfig reducedMotion={mode}>{children}</MotionConfig>;
 }
 
+/**
+ * Each account (and the signed-out guest) has its own IndexedDB database.
+ * When the active one changes, everything below is remounted so every live
+ * query resubscribes to the new database and no state leaks between accounts.
+ */
+function WorkspaceGate({ children }: { children: ReactNode }) {
+  const key = useSyncExternalStore(subscribeWorkspace, workspaceKey);
+  return <Fragment key={key}>{children}</Fragment>;
+}
+
+/** Show sign-in errors (including ones from a redirect sign-in) as toasts. */
+function AuthErrors() {
+  const { error, clearError } = useAuth();
+  const toast = useToast();
+  useEffect(() => {
+    if (!error) return;
+    toast.error('Sign-in problem', error);
+    clearError();
+  }, [error, clearError, toast]);
+  return null;
+}
+
 export default function App() {
   return (
-    <PreferencesProvider>
-      <MotionPreference>
+    <AuthProvider>
+      {/* Toasts live above the workspace boundary so messages survive an account switch.
+          They follow the OS reduced-motion setting (the in-app setting lives per workspace). */}
+      <MotionConfig reducedMotion="user">
       <ToastProvider>
-        {/* HashRouter: deep links work on GitHub Pages / Cloudflare Pages without server rewrites. */}
-        <HashRouter>
-          <RoutedContent />
-        </HashRouter>
+        <AuthErrors />
+        <WorkspaceGate>
+          <PreferencesProvider>
+            <MotionPreference>
+              <SyncProvider>
+                {/* HashRouter: deep links work on GitHub Pages / Cloudflare Pages without server rewrites. */}
+                <HashRouter>
+                  <RoutedContent />
+                  <AccountOnboarding />
+                </HashRouter>
+              </SyncProvider>
+            </MotionPreference>
+          </PreferencesProvider>
+        </WorkspaceGate>
       </ToastProvider>
-      </MotionPreference>
-    </PreferencesProvider>
+      </MotionConfig>
+    </AuthProvider>
   );
 }

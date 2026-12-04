@@ -1,0 +1,7 @@
+[
+  {
+    "origin": ["https://YOUR-DOMAIN.example", "https://YOUR-GITHUB-USER.github.io", "http://localhost:5173", "http://localhost:4173"],
+    "method": ["GET"],
+    "maxAgeSeconds": 3600
+  }
+]

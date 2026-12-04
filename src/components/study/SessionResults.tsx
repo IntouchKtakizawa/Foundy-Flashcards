@@ -5,7 +5,7 @@ import { CheckCircle2, Clock, Flag, House, RotateCcw, Target, Trophy, XCircle } 
 import { Button } from '@/components/ui/Button';
 import { Progress, Stat } from '@/components/ui/misc';
 import { db } from '@/db/database';
-import { setCardFlag } from '@/db/repo';
+import { useStudyWriter } from './StudyPersistence';
 import { summariseCards } from '@/lib/analytics/stats';
 import { stripMarkdown } from '@/lib/markdown/render';
 import { studyHref } from '@/lib/study/links';
@@ -22,6 +22,7 @@ interface Props {
 }
 
 export function SessionResults({ result, durationMs, deckIds, mode, onRestart }: Props) {
+  const { setCardFlag } = useStudyWriter();
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus(), []);
   const deckCards = useLiveQuery(() => db.cards.where('deckId').anyOf(deckIds).toArray(), [deckIds.join(',')]);

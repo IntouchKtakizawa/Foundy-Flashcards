@@ -11,3 +11,9 @@ coverage
 !.vscode/extensions.json
 .idea
 .claude/settings.local.json
+
+# Firebase
+.firebase/
+*-debug.log
+service-account*.json
+.firebaserc

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { AlertTriangle, Check, ChevronRight, Database, Download, HardDrive, Info, Keyboard, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Sun, Trash2, Upload } from 'lucide-react';
 import { db, getStorageEstimate, requestPersistentStorage } from '@/db/database';
 import { deleteAllData, resetStudyStatistics } from '@/db/repo';
@@ -14,6 +14,10 @@ import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Field';
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
 import { Disclosure, Kbd, PageHeader, Segmented, Switch } from '@/components/ui/misc';
+import { AccountSection } from '@/components/account/AccountSection';
+import { SnapshotsPanel } from '@/components/account/SnapshotsPanel';
+import { saveSnapshot } from '@/lib/backup/snapshots';
+import { useAuth } from '@/state/auth';
 
 const ACCENTS: Array<{ value: AccentColor; label: string; swatch: string }> = [
   { value: 'foundy', label: 'DevFoundy', swatch: '#3339a9' },
@@ -69,6 +73,15 @@ export function SettingsPage() {
   const lastBackup = useLiveQuery(() => db.meta.get('lastBackupAt'), []);
   const counts = useLiveQuery(async () => ({ decks: await db.decks.count(), cards: await db.cards.count(), reviews: await db.reviews.count() }), []);
 
+  const { status: authStatus } = useAuth();
+  const signedIn = authStatus === 'signedIn' && db.syncEnabled;
+  const location = useLocation();
+  useEffect(() => {
+    if (!location.hash) return;
+    const el = document.getElementById(location.hash.slice(1));
+    if (el) window.setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  }, [location.hash]);
+
   useEffect(() => {
     void getStorageEstimate().then(setStorage);
     void navigator.storage?.persisted?.().then(setPersisted).catch(() => setPersisted(null));
@@ -94,7 +107,10 @@ export function SettingsPage() {
     if (!restoreData?.validation.ok) return;
     setRestoring(true);
     try {
-      if (strategy === 'replace') await exportFullBackup().catch(() => undefined); // safety copy first
+      if (strategy === 'replace') {
+        await saveSnapshot('Before restoring a backup (replace)'); // restorable from Settings
+        await exportFullBackup().catch(() => undefined); // and a downloaded copy
+      }
       const s = await restoreBackup(restoreData.raw, strategy);
       toast.success('Backup restored', `${s.decks} decks, ${s.cards} cards and ${s.reviews} reviews ${strategy === 'merge' ? 'merged into' : 'now on'} this device.`);
       setRestoreData(null);
@@ -109,7 +125,12 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <PageHeader title="Settings" description="Saved on this device. Only the everyday options are shown — the rest are under “More settings”." />
+      <PageHeader
+        title="Settings"
+        description={signedIn ? 'Synced with your account. Only the everyday options are shown — the rest are under “More settings”.' : 'Saved on this device. Only the everyday options are shown — the rest are under “More settings”.'}
+      />
+
+      <AccountSection />
 
       <Section id="basics" title="Basics" icon={<Palette className="h-4 w-4" />}>
         <Row label="Theme">
@@ -166,7 +187,7 @@ export function SettingsPage() {
         </div>
       </Section>
 
-      <Section id="backup" title="Back up your cards" icon={<Database className="h-4 w-4" />} description="Your cards live only in this browser. Clearing browser data deletes them, so download a backup now and then.">
+      <Section id="backup" title="Back up your cards" icon={<Database className="h-4 w-4" />} description={signedIn ? 'Your cards are backed up to your Google account. You can still download a backup file to keep yourself.' : 'Your cards live only in this browser. Clearing browser data deletes them, so download a backup now and then.'}>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-muted">
             Last backup: <span className="font-medium text-fg">{lastBackup?.value ? formatRelative(lastBackup.value as number) : 'never'}</span>
@@ -201,6 +222,7 @@ export function SettingsPage() {
             />
           </div>
         </div>
+        <SnapshotsPanel />
       </Section>
 
       <div className="space-y-3">
@@ -446,10 +468,11 @@ export function SettingsPage() {
         confirmLabel="Reset statistics"
         confirmPhrase="RESET"
         loading={busy}
-        description="All review history, sessions, streaks and spaced-repetition scheduling will be erased. Your decks and cards stay. This can’t be undone."
+        description={`All review history, sessions, streaks and spaced-repetition scheduling will be erased${signedIn ? ' on all your devices' : ''}. Your decks and cards stay. A safety snapshot is saved on this device first.`}
         onConfirm={async () => {
           setBusy(true);
           try {
+            await saveSnapshot('Before resetting statistics');
             await resetStudyStatistics();
             toast.success('Study statistics reset');
             setConfirmReset(false);
@@ -462,16 +485,21 @@ export function SettingsPage() {
         open={confirmWipe}
         onClose={() => setConfirmWipe(false)}
         destructive
-        title="Delete all local data?"
+        title={signedIn ? 'Delete all data in your account?' : 'Delete all local data?'}
         confirmLabel="Delete everything"
         confirmPhrase="DELETE"
         loading={busy}
-        description="Every deck, card, folder, statistic and setting on this device will be permanently deleted. Export a backup first if you might want it back."
+        description={
+          signedIn
+            ? 'Every deck, card, folder, statistic and setting in your account will be deleted — on this device and on all your other devices. Shared links you created keep working until you stop sharing them. A safety snapshot is saved on this device first.'
+            : 'Every deck, card, folder, statistic and setting on this device will be permanently deleted. A safety snapshot is kept on this device; export a backup too if you might want it back.'
+        }
         onConfirm={async () => {
           setBusy(true);
           try {
+            await saveSnapshot('Before deleting all data');
             await deleteAllData();
-            toast.success('All local data deleted');
+            toast.success(signedIn ? 'All data deleted from your account' : 'All local data deleted');
             setConfirmWipe(false);
           } finally {
             setBusy(false);

@@ -1,0 +1,33 @@
+rules_version = '2';
+
+// Foundy Flashcards — Cloud Storage security rules.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isImage() {
+      return request.resource.contentType.matches('image/.*')
+        && request.resource.size < 5 * 1024 * 1024;
+    }
+
+    // Images on a student's private cards. Only that student.
+    match /users/{uid}/images/{file} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid && isImage();
+    }
+
+    // Images of shared decks. Uploads require owning the shared deck in
+    // Firestore. Readers use tokenised download URLs; direct SDK reads follow
+    // the deck's visibility.
+    match /publicDecks/{slug}/images/{file} {
+      function deck() {
+        return firestore.get(/databases/(default)/documents/publicDecks/$(slug)).data;
+      }
+      function isOwner() {
+        return request.auth != null && deck().ownerUid == request.auth.uid;
+      }
+      allow read: if isOwner() || (deck().visibility in ['public', 'unlisted'] && deck().hidden == false);
+      allow create, update: if isOwner() && isImage();
+      allow delete: if isOwner();
+    }
+  }
+}

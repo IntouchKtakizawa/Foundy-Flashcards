@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Check, RotateCcw, Timer } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/misc';
-import { logReview } from '@/db/repo';
+import { useStudyWriter } from './StudyPersistence';
 import { stripMarkdown } from '@/lib/markdown/render';
 import { cn, formatClock, formatDuration, pct, shuffle } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
@@ -46,6 +46,7 @@ export function MatchMode(props: ModeProps) {
 type Side = 'q' | 'a';
 
 function MatchGame({ cards, sessionId, onComplete, onRestart }: ModeProps & { onRestart: () => void }) {
+  const { logReview } = useStudyWriter();
   const { reducedMotion } = usePreferences();
   const rounds = useMemo(() => buildMatchRounds(cards), [cards]);
   const [roundIdx, setRoundIdx] = useState(0);

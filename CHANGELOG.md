@@ -2,6 +2,28 @@
 
 All notable changes to Foundy Flashcards are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] — cloud platform
+
+Optional Google accounts, cloud sync, sharing and a public library. Without
+Firebase configured, the app builds and behaves exactly as before.
+
+### Added
+- **Sign in with Google** (Firebase Authentication), remembered across restarts, with profile picture, a public author name and sign-out that removes the account's data from shared devices.
+- **Cloud sync** of decks, folders, cards, images (Cloud Storage), FSRS progress, study history and settings. Offline-first: changes are captured in IndexedDB as they happen, queued while offline, uploaded with retries and back-off, and other devices' changes arrive in realtime. Card content and study progress merge independently; the newest edit wins; losing edits are kept and restorable.
+- **Per-account workspaces**: each account has its own local database; the signed-out library is untouched.
+- **Import local cards on first sign-in** with preview, duplicate detection, progress kept, and a safety snapshot.
+- **Sharing**: private / unlisted / public links that never change, shared snapshots without study progress, study without saving, save a personal copy, revoke or delete.
+- **Explore**: search, subjects, tags, featured and recent decks, previews, and reports with automatic hiding at 3 reports.
+- **Dashboard**: sync status, recently studied, shared with me, my published decks.
+- **Safety snapshots** before migrations, replace-restores, statistics resets and deleting all data.
+- Firestore/Storage security rules, indexes, emulator rules tests, `firebase.json` and docs/FIREBASE_SETUP.md.
+
+### Changed
+- "Delete all data", "Reset statistics" and replace-restores now delete record by record, so the change reaches other devices.
+- Duplicating a deck no longer copies its sharing settings.
+- The production CSP allows Google/Firebase endpoints only when cloud features are configured.
+- On phones, the bottom bar shows Explore instead of Import (Import stays on Home and My decks).
+
 ## [1.1.0] — 2026-11-24
 
 Simpler to use, and built for every screen from a 320px phone to a 1920px desktop.

@@ -7,6 +7,20 @@
 
 export type ID = string;
 
+/**
+ * Bookkeeping fields added by the sync layer (see src/sync/tracking.ts).
+ * They are never shown in the UI and are stripped from backups.
+ *  - _dirty: bit flags of groups changed locally and not yet in the cloud
+ *            (1 = main record / card content, 2 = card progress)
+ *  - _lm:    logical modification time of the main record / card content
+ *  - _lmP:   logical modification time of card progress (FSRS state)
+ */
+export interface SyncFields {
+  _dirty?: number;
+  _lm?: number;
+  _lmP?: number;
+}
+
 export const DECK_COLORS = [
   'violet',
   'indigo',
@@ -43,7 +57,7 @@ export const DECK_ICONS = [
 ] as const;
 export type DeckIcon = (typeof DECK_ICONS)[number];
 
-export interface Folder {
+export interface Folder extends SyncFields {
   id: ID;
   name: string;
   color: DeckColor;
@@ -51,7 +65,26 @@ export interface Folder {
   updatedAt: number;
 }
 
-export interface Deck {
+export type ShareVisibility = 'private' | 'unlisted' | 'public';
+
+/** Sharing settings of a deck the user owns. The slug never changes once assigned. */
+export interface DeckShare {
+  slug: string;
+  visibility: ShareVisibility;
+  subject: string;
+  /** When the shared snapshot was last published (epoch ms), null if never. */
+  publishedAt: number | null;
+}
+
+/** Where a saved copy of somebody else's shared deck came from. */
+export interface DeckOrigin {
+  slug: string;
+  title: string;
+  authorName: string;
+  savedAt: number;
+}
+
+export interface Deck extends SyncFields {
   id: ID;
   name: string;
   description: string;
@@ -64,6 +97,10 @@ export interface Deck {
   updatedAt: number;
   lastStudiedAt: number | null;
   lastOpenedAt: number | null;
+  /** Present once the owner has pressed Share. */
+  share?: DeckShare | null;
+  /** Present on personal copies of shared decks. */
+  origin?: DeckOrigin | null;
 }
 
 /** FSRS scheduling state, mirrored from ts-fsrs with numeric dates. */
@@ -80,7 +117,7 @@ export interface SrsState {
   lastReview: number | null;
 }
 
-export interface Flashcard {
+export interface Flashcard extends SyncFields {
   id: ID;
   deckId: ID;
   question: string;
@@ -116,7 +153,7 @@ export const STUDY_MODE_LABELS: Record<StudyMode, string> = {
 /** 1 Again, 2 Hard, 3 Good, 4 Easy (matches FSRS Rating). */
 export type Grade = 1 | 2 | 3 | 4;
 
-export interface ReviewLog {
+export interface ReviewLog extends SyncFields {
   id: ID;
   cardId: ID;
   deckId: ID;
@@ -133,7 +170,7 @@ export interface ReviewLog {
   scheduledDays: number | null;
 }
 
-export interface StudySession {
+export interface StudySession extends SyncFields {
   id: ID;
   deckIds: ID[];
   mode: StudyMode;
@@ -186,11 +223,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
   onboardingDismissed: false,
 };
 
-export interface PreferencesRecord extends Preferences {
+export interface PreferencesRecord extends Preferences, SyncFields {
   id: 'preferences';
 }
 
-export interface ImportHistoryEntry {
+export interface ImportHistoryEntry extends SyncFields {
   id: ID;
   source: string;
   format: ImportFormat;
@@ -206,3 +243,16 @@ export interface MetaRecord {
 }
 
 export type ImportFormat = 'text' | 'txt' | 'md' | 'docx' | 'pdf' | 'csv' | 'json';
+
+/** A shared deck the user opened or saved from a link ("Shared with me"). */
+export interface SharedRef extends SyncFields {
+  slug: string;
+  title: string;
+  authorName: string;
+  cardCount: number;
+  color: DeckColor;
+  icon: DeckIcon;
+  openedAt: number;
+  /** Id of the personal copy in this library, if one was saved. */
+  savedDeckId: ID | null;
+}

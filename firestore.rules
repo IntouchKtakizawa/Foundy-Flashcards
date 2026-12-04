@@ -1,0 +1,158 @@
+rules_version = '2';
+
+// Foundy Flashcards — Cloud Firestore security rules.
+//
+// Two separate worlds:
+//   users/{uid}/**        a student's private library. Only that student.
+//   publicDecks/{slug}/** shared snapshots of deck *content* (never progress).
+//
+// Rules are also the server-side guard for sync: a write may never replace a
+// newer version of a record (_lm, the logical modification time).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isUser(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    // Moderators get the custom claim {admin: true} (see docs/FIREBASE_SETUP.md).
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    /* ------------------------------ private library ------------------------------ */
+
+    match /users/{uid} {
+      allow read: if isUser(uid);
+      allow create, update: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['publicName', 'createdAt', 'lastLoginAt'])
+        && (!('publicName' in request.resource.data)
+            || (request.resource.data.publicName is string
+                && request.resource.data.publicName.size() >= 1
+                && request.resource.data.publicName.size() <= 40));
+      allow delete: if isUser(uid);
+
+      // One document per record: decks, cards (content), progress (FSRS state),
+      // folders, sessions, imports, settings, sharedRefs.
+      function recordCollections() {
+        return ['decks', 'cards', 'progress', 'folders', 'sessions', 'imports', 'settings', 'sharedRefs'];
+      }
+      function validRecord() {
+        let d = request.resource.data;
+        return d._lm is number && d._lm > 0
+          && d._deleted is bool
+          && d.serverUpdatedAt == request.time;
+      }
+
+      match /{collection}/{docId} {
+        allow read: if isUser(uid) && (collection in recordCollections() || collection == 'reviewDays');
+        allow create: if isUser(uid) && collection in recordCollections() && validRecord();
+        // Last-writer-wins, enforced here: stale uploads are refused and the
+        // client merges the newer version instead.
+        allow update: if isUser(uid) && collection in recordCollections() && validRecord()
+          && request.resource.data._lm >= resource.data._lm;
+        allow delete: if isUser(uid);
+      }
+
+      // Review logs grouped by UTC day: { items: { [reviewId]: log }, serverUpdatedAt }.
+      match /reviewDays/{day} {
+        allow create, update: if isUser(uid)
+          && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.keys().hasOnly(['items', 'serverUpdatedAt'])
+          && request.resource.data.items is map
+          && request.resource.data.serverUpdatedAt == request.time;
+      }
+    }
+
+    /* ------------------------------- shared decks -------------------------------- */
+
+    match /publicDecks/{slug} {
+      function isOwner() {
+        return signedIn() && resource.data.ownerUid == request.auth.uid;
+      }
+      function openToEveryone() {
+        return resource.data.visibility in ['public', 'unlisted'] && resource.data.hidden == false;
+      }
+      function validDeck(d) {
+        return d.slug == slug
+          && d.ownerUid is string
+          && d.title is string && d.title.size() >= 1 && d.title.size() <= 120
+          && d.description is string && d.description.size() <= 1000
+          && d.subject is string && d.subject.size() <= 40
+          && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 40
+          && d.tags is list && d.tags.size() <= 20
+          && d.color in ['violet', 'indigo', 'blue', 'sky', 'teal', 'emerald', 'lime', 'amber', 'orange', 'rose', 'pink', 'slate']
+          && d.icon in ['book', 'brain', 'flask', 'atom', 'calculator', 'globe', 'languages', 'music', 'palette', 'code', 'landmark', 'heart-pulse', 'leaf', 'scale', 'sigma', 'graduation-cap']
+          && d.searchTokens is list && d.searchTokens.size() <= 200
+          && d.cardCount is int && d.cardCount >= 0 && d.cardCount <= 5000
+          && d.chunkCount is int && d.chunkCount >= 0 && d.chunkCount <= 40
+          && d.visibility in ['private', 'unlisted', 'public'];
+      }
+
+      // Reading by exact link: allowed for public and unlisted decks. A missing
+      // document reveals nothing, so `get` on it is allowed (used to claim links).
+      allow get: if resource == null || openToEveryone() || isOwner() || isAdmin();
+      // Listing (Explore, "my published decks"): queries must filter to public
+      // decks or to the caller's own decks, so unlisted links cannot be enumerated.
+      allow list: if (resource.data.visibility == 'public' && resource.data.hidden == false) || isOwner() || isAdmin();
+
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && validDeck(request.resource.data)
+        && request.resource.data.hidden == false
+        && request.resource.data.featured == false
+        && request.resource.data.reportCount == 0;
+
+      // The owner edits content and visibility, but cannot un-hide a deck that
+      // was hidden after reports, feature it, or reset its report count.
+      allow update: if isOwner()
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.hidden == resource.data.hidden
+        && request.resource.data.featured == resource.data.featured
+        && request.resource.data.reportCount == resource.data.reportCount
+        && validDeck(request.resource.data);
+
+      // A report: exactly +1 to reportCount, written in the same batch as the
+      // reporter's first report document. Reaching 3 reports may hide the deck.
+      allow update: if signedIn() && openToEveryone()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reportCount', 'hidden'])
+        && request.resource.data.reportCount == resource.data.reportCount + 1
+        && (request.resource.data.hidden == resource.data.hidden
+            || (request.resource.data.hidden == true && request.resource.data.reportCount >= 3))
+        && !exists(/databases/$(database)/documents/publicDecks/$(slug)/reports/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/publicDecks/$(slug)/reports/$(request.auth.uid));
+
+      // Moderators can hide, restore or feature any deck.
+      allow update: if isAdmin();
+      allow delete: if isOwner() || isAdmin();
+
+      match /chunks/{n} {
+        function deck() {
+          return get(/databases/$(database)/documents/publicDecks/$(slug)).data;
+        }
+        allow read: if (deck().visibility in ['public', 'unlisted'] && deck().hidden == false)
+          || (signedIn() && deck().ownerUid == request.auth.uid)
+          || isAdmin();
+        allow create, update: if signedIn() && deck().ownerUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['index', 'cards'])
+          && request.resource.data.cards is list
+          && request.resource.data.cards.size() <= 250;
+        allow delete: if signedIn() && deck().ownerUid == request.auth.uid;
+      }
+
+      match /reports/{reporterUid} {
+        allow read: if isAdmin() || isUser(reporterUid);
+        allow create: if isUser(reporterUid)
+          && request.resource.data.keys().hasOnly(['reason', 'details', 'reporterUid', 'createdAt'])
+          && request.resource.data.reason in ['inappropriate', 'spam', 'incorrect', 'copyright', 'personal', 'other']
+          && request.resource.data.details is string && request.resource.data.details.size() <= 500
+          && request.resource.data.reporterUid == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isAdmin();
+      }
+    }
+  }
+}

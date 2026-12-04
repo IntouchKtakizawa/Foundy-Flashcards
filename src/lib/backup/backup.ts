@@ -1,6 +1,7 @@
 import { db, type FoundyDB } from '@/db/database';
 import { newSrsState } from '@/lib/srs/fsrs';
 import { uid } from '@/lib/utils';
+import { stripSyncFields } from '@/sync/tracking';
 import {
   DECK_COLORS,
   DECK_ICONS,
@@ -57,15 +58,26 @@ export async function createBackup(database: FoundyDB = db): Promise<FoundyBacku
   ]);
   let preferences: Preferences | null = null;
   if (prefRec) {
-    const { id: _id, ...rest } = prefRec;
+    const { id: _id, ...rest } = stripSyncFields(prefRec);
     preferences = rest;
   }
+  // Sync bookkeeping is device-specific and never part of a backup. Sharing
+  // settings stay with the owner's account, so they are not exported either.
+  const clean = <T extends object>(rows: T[]) => rows.map((r) => stripSyncFields(r));
   return {
     format: 'foundy-backup',
     schemaVersion: BACKUP_SCHEMA_VERSION,
     appVersion: APP_VERSION,
     exportedAt: new Date().toISOString(),
-    data: { decks, cards, folders, reviews, sessions, imports, preferences },
+    data: {
+      decks: clean(decks).map(({ share: _share, ...d }) => d),
+      cards: clean(cards),
+      folders: clean(folders),
+      reviews: clean(reviews),
+      sessions: clean(sessions),
+      imports: clean(imports),
+      preferences,
+    },
   };
 }
 
@@ -271,13 +283,14 @@ export async function restoreBackup(raw: unknown, strategy: RestoreStrategy, dat
     [database.decks, database.cards, database.folders, database.reviews, database.sessions, database.imports, database.preferences],
     async () => {
       if (strategy === 'replace') {
+        // Per-record deletes (not clear()) so an account workspace syncs them.
         await Promise.all([
-          database.decks.clear(),
-          database.cards.clear(),
-          database.folders.clear(),
-          database.reviews.clear(),
-          database.sessions.clear(),
-          database.imports.clear(),
+          database.decks.toCollection().delete(),
+          database.cards.toCollection().delete(),
+          database.folders.toCollection().delete(),
+          database.reviews.toCollection().delete(),
+          database.sessions.toCollection().delete(),
+          database.imports.toCollection().delete(),
         ]);
       }
       const existing = async (table: 'decks' | 'cards' | 'folders' | 'reviews' | 'sessions', id: string) =>
@@ -317,7 +330,7 @@ export async function restoreBackup(raw: unknown, strategy: RestoreStrategy, dat
         const id = (await existing('sessions', s.id)) ? uid() : s.id;
         sessionMap.set(s.id, id);
         await database.sessions.put({
-          ...s,
+          ...stripSyncFields(s),
           id,
           deckIds: (Array.isArray(s.deckIds) ? s.deckIds : []).map((x) => deckMap.get(x)).filter((x): x is string => !!x),
           missedCardIds: (Array.isArray(s.missedCardIds) ? s.missedCardIds : []).map((x) => cardMap.get(x)).filter((x): x is string => !!x),
@@ -330,17 +343,17 @@ export async function restoreBackup(raw: unknown, strategy: RestoreStrategy, dat
         const deckId = deckMap.get(r.deckId);
         if (!cardId || !deckId) continue;
         const id = (await existing('reviews', r.id)) ? uid() : r.id;
-        await database.reviews.put({ ...r, id, cardId, deckId, sessionId: r.sessionId ? sessionMap.get(r.sessionId) ?? null : null });
+        await database.reviews.put({ ...stripSyncFields(r), id, cardId, deckId, sessionId: r.sessionId ? sessionMap.get(r.sessionId) ?? null : null });
         summary.reviews++;
       }
 
       for (const imp of (d.imports ?? []).filter((x) => isObj(x) && isStr(x.id))) {
         const deckId = deckMap.get(imp.deckId);
-        if (deckId) await database.imports.put({ ...imp, id: strategy === 'merge' ? uid() : imp.id, deckId });
+        if (deckId) await database.imports.put({ ...stripSyncFields(imp), id: strategy === 'merge' ? uid() : imp.id, deckId });
       }
 
       if (d.preferences && (strategy === 'replace' || !(await database.preferences.get('preferences')))) {
-        await database.preferences.put({ id: 'preferences', ...DEFAULT_PREFERENCES, ...d.preferences });
+        await database.preferences.put({ id: 'preferences', ...DEFAULT_PREFERENCES, ...stripSyncFields(d.preferences) });
       }
     },
   );

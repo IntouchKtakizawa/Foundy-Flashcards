@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Info, Lightbulb, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { MarkdownView } from '@/components/card/MarkdownView';
-import { logReview } from '@/db/repo';
+import { useStudyWriter } from './StudyPersistence';
 import { compareAnswer, type CompareResult } from '@/lib/study/answerCompare';
 import { cn } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
@@ -17,6 +17,7 @@ interface Outcome {
 }
 
 export function WrittenMode({ cards, sessionId, onComplete }: ModeProps) {
+  const { logReview } = useStudyWriter();
   const { prefs } = usePreferences();
   const [index, setIndex] = useState(0);
   const [input, setInput] = useState('');

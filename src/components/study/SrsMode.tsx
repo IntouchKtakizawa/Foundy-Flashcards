@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Flag, Lightbulb } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge, Kbd } from '@/components/ui/misc';
-import { applySrsReview, setCardFlag } from '@/db/repo';
+import { useStudyWriter } from './StudyPersistence';
 import { GRADES, GRADE_LABELS, previewIntervals } from '@/lib/srs/fsrs';
 import { cn, formatInterval } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
@@ -25,6 +25,7 @@ const GRADE_STYLE: Record<Grade, string> = {
 };
 
 export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
+  const { applySrsReview, setCardFlag } = useStudyWriter();
   const { prefs } = usePreferences();
   const toast = useToast();
   const [queue, setQueue] = useState<Flashcard[]>(cards);

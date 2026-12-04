@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath, URL } from 'node:url';
@@ -9,35 +9,58 @@ import { fileURLToPath, URL } from 'node:url';
 const base = process.env.BASE_PATH ?? '/';
 
 // A strict Content-Security-Policy is injected into production builds only
-// (the dev server needs inline scripts for React Fast Refresh).
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self' 'unsafe-inline'",
-  "font-src 'self' data:",
-  "img-src 'self' data: blob:",
-  "worker-src 'self' blob:",
-  "connect-src 'self' blob: data:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'none'",
-].join('; ');
+// (the dev server needs inline scripts for React Fast Refresh). Firebase
+// endpoints are allowed only when the build has a Firebase project configured.
+function buildCsp(env: Record<string, string>): string {
+  const cloud = !!(env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_PROJECT_ID);
+  const authDomain = env.VITE_FIREBASE_AUTH_DOMAIN?.trim();
+  const emulators = env.VITE_FIREBASE_USE_EMULATORS === 'true';
+  const google = cloud
+    ? {
+        script: ['https://apis.google.com'],
+        connect: [
+          'https://*.googleapis.com',
+          'https://apis.google.com',
+          'https://firebasestorage.googleapis.com',
+          ...(emulators ? ['http://127.0.0.1:*', 'ws://127.0.0.1:*', 'http://localhost:*'] : []),
+        ],
+        frame: [authDomain ? `https://${authDomain}` : '', 'https://*.firebaseapp.com', 'https://*.web.app', 'https://accounts.google.com', 'https://apis.google.com'].filter(Boolean),
+        img: ['https://*.googleusercontent.com', 'https://firebasestorage.googleapis.com', ...(emulators ? ['http://127.0.0.1:*'] : [])],
+      }
+    : { script: [], connect: [], frame: [], img: [] };
+  return [
+    "default-src 'self'",
+    ["script-src 'self' 'wasm-unsafe-eval'", ...google.script].join(' '),
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
+    ["img-src 'self' data: blob:", ...google.img].join(' '),
+    "worker-src 'self' blob:",
+    ["connect-src 'self' blob: data:", ...google.connect].join(' '),
+    google.frame.length ? `frame-src ${google.frame.join(' ')}` : "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'none'",
+  ].join('; ');
+}
 
-function cspPlugin(): Plugin {
+function cspPlugin(csp: string): Plugin {
   return {
     name: 'foundy-csp',
     apply: 'build',
     transformIndexHtml(html) {
-      return html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`);
+      return html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`);
     },
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const cloud = !!(env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_PROJECT_ID);
+  return {
   base,
   plugins: [
     react(),
-    cspPlugin(),
+    cspPlugin(buildCsp(env)),
     VitePWA({
       registerType: 'prompt',
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
@@ -58,8 +81,12 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2,ico,txt,csv,docx}'],
+        // Local-only builds never run the Firebase SDK, so don't make every visitor download it.
+        globIgnores: cloud ? [] : ['**/firebase-*.js'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',
+        // Firebase Hosting serves its auth handler under /__/; never answer it from the cache.
+        navigateFallbackDenylist: [/^\/__\//],
         cleanupOutdatedCaches: true,
       },
     }),
@@ -76,9 +103,12 @@ export default defineConfig({
           react: ['react', 'react-dom', 'react-router-dom'],
           charts: ['recharts'],
           data: ['dexie', 'dexie-react-hooks'],
+          // Loaded only when cloud features are used (sign-in, sync, sharing).
+          firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/storage'],
         },
       },
     },
   },
   worker: { format: 'es' },
+  };
 });

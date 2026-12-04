@@ -1,8 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ArrowRight, BookOpen, Flame, Layers, Plus, Sparkles, Upload, Wand2 } from 'lucide-react';
-import { useAllCards, useDecks, useReviews, useSessions, groupByDeck } from '@/state/data';
+import { ArrowRight, BookOpen, Cloud, Compass, Flame, Globe, Layers, Link2, Plus, Sparkles, Upload, Users, Wand2 } from 'lucide-react';
+import { useAllCards, useDecks, useReviews, useSessions, useSharedRefs, groupByDeck } from '@/state/data';
+import { useAuth } from '@/state/auth';
+import { useSync } from '@/state/sync';
+import { CLOUD_ENABLED } from '@/cloud/config';
+import { SyncStatusCard } from '@/components/account/SyncIndicator';
 import { usePreferences } from '@/state/preferences';
 import { useToast } from '@/state/toast';
 import { accuracy, computeStreak, dailyActivity, summariseCards } from '@/lib/analytics/stats';
@@ -11,7 +15,7 @@ import { studyHref } from '@/lib/study/links';
 import { cn, DAY_MS, formatDuration, formatRelative, plural, startOfDay } from '@/lib/utils';
 import { STUDY_MODE_LABELS } from '@/types';
 import { Button } from '@/components/ui/Button';
-import { Disclosure, EmptyState, Progress, SectionTitle, Skeleton } from '@/components/ui/misc';
+import { Badge, Disclosure, EmptyState, Progress, SectionTitle, Skeleton } from '@/components/ui/misc';
 import { DeckGlyph } from '@/components/deck/deckVisuals';
 import { tooltipStyle, useChartColors } from '@/components/charts/useChartColors';
 
@@ -33,6 +37,30 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const [creatingSample, setCreatingSample] = useState(false);
+  const sharedRefs = useSharedRefs();
+  const auth = useAuth();
+  const { active: syncActive } = useSync();
+  const signedIn = auth.status === 'signedIn' && !!auth.user;
+  const [underReview, setUnderReview] = useState<Set<string>>(new Set());
+
+  const published = useMemo(() => (decks ?? []).filter((d) => d.share && d.share.visibility !== 'private').sort((a, b) => (b.share?.publishedAt ?? 0) - (a.share?.publishedAt ?? 0)), [decks]);
+  const publishedKey = published.map((d) => d.share!.slug).join(',');
+  const uid = signedIn ? auth.user!.uid : null;
+
+  // Flag shared decks that were hidden after reports (best effort, online only).
+  useEffect(() => {
+    if (!uid || !publishedKey || !navigator.onLine) return;
+    let cancelled = false;
+    import('@/cloud/sharingService')
+      .then((svc) => svc.listMyPublished(uid))
+      .then((list) => {
+        if (!cancelled) setUnderReview(new Set(list.filter((d) => d.hidden).map((d) => d.slug)));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, publishedKey]);
 
   const loading = !decks || !cards || !reviews || !sessions;
 
@@ -68,6 +96,21 @@ export function DashboardPage() {
       reviewsToday,
       recommended,
       recent,
+      // Sessions sync between devices, so they also reveal decks studied elsewhere.
+      recentlyStudied: (() => {
+        const last = new Map<string, number>();
+        for (const d of active) if (d.lastStudiedAt) last.set(d.id, d.lastStudiedAt);
+        for (const s of sessions) {
+          const t = s.endedAt ?? s.startedAt;
+          for (const id of s.deckIds) if (activeIds.has(id) && t > (last.get(id) ?? 0)) last.set(id, t);
+        }
+        return active
+          .filter((d) => last.has(d.id))
+          .map((d) => ({ ...d, lastStudiedAt: last.get(d.id)! }))
+          .sort((a, b) => b.lastStudiedAt - a.lastStudiedAt)
+          .slice(0, 4);
+      })(),
+      deckIds: new Set(decks.map((d) => d.id)),
       recentSessions: sessions.filter((s) => s.endedAt).slice(0, 5).map((s) => ({ s, names: s.deckIds.map((id) => deckById.get(id)?.name).filter(Boolean) as string[] })),
       dueDeckIds: deckRows.filter((r) => r.summary.due > 0).map((r) => r.deck.id),
       newDeckIds: deckRows.filter((r) => r.summary.newCount > 0).map((r) => r.deck.id),
@@ -112,13 +155,21 @@ export function DashboardPage() {
       { icon: Upload, title: 'Import cards', text: 'Paste your notes, or upload a DOCX, PDF, CSV or TXT file. Foundy turns them into cards.', onClick: () => navigate('/import'), primary: true },
       { icon: Plus, title: 'Create a deck', text: 'Start with an empty deck and type cards in one by one.', onClick: () => navigate('/decks/new') },
       { icon: Sparkles, title: 'Try a starter deck', text: 'A small sample deck to look around. Edit or delete it any time.', onClick: startSample, loading: creatingSample },
+      ...(CLOUD_ENABLED ? [{ icon: Compass, title: 'Explore shared decks', text: 'Browse decks other students have published, study them, and save your own copy.', onClick: () => navigate('/explore') }] : []),
     ];
     return (
       <div className="mx-auto max-w-3xl">
         <p className="text-sm font-medium text-accent">Welcome to Foundy Flashcards</p>
         <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">How do you want to start?</h1>
-        <p className="mt-2 max-w-xl text-sm text-muted">Make a deck, add cards, then study a few minutes a day — Foundy works out what to review and when. Everything stays on this device; no account needed.</p>
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+        <p className="mt-2 max-w-xl text-sm text-muted">
+          Make a deck, add cards, then study a few minutes a day — Foundy works out what to review and when.{' '}
+          {CLOUD_ENABLED
+            ? signedIn
+              ? 'Your decks are saved to your Google account and sync to every device you sign in on.'
+              : 'Everything works on this device with no account. Sign in with Google any time to back up and sync across devices.'
+            : 'Everything stays on this device; no account needed.'}
+        </p>
+        <div className={cn('mt-6 grid gap-3', options.length > 3 ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
           {options.map((o) => (
             <button
               key={o.title}
@@ -162,6 +213,22 @@ export function DashboardPage() {
         <p className="text-xs font-medium text-muted">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         <h1 className="mt-0.5 text-xl font-semibold sm:text-2xl">{greeting()}</h1>
       </div>
+
+      {CLOUD_ENABLED && !signedIn && auth.status !== 'loading' && (
+        <section className="flex flex-col gap-3 rounded-xl border border-border bg-surface px-4 py-3 sm:flex-row sm:items-center" aria-label="Cloud backup">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+            <Cloud className="h-[18px] w-[18px]" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">Back up and sync with Google</p>
+            <p className="text-xs text-muted">Your decks keep working on this device either way. Nothing is uploaded until you sign in.</p>
+          </div>
+          <Button size="sm" variant="soft" loading={auth.signingIn} onClick={auth.signIn} className="self-start sm:self-auto">
+            Sign in with Google
+          </Button>
+        </section>
+      )}
+      {syncActive && <SyncStatusCard />}
 
       {/* Today: one obvious next step. */}
       <section className="panel overflow-hidden" aria-labelledby="today-title">
@@ -214,6 +281,22 @@ export function DashboardPage() {
           >
             <span id="decks-title">Your decks</span>
           </SectionTitle>
+          {data.recentlyStudied.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-muted">Recently studied</span>
+              {data.recentlyStudied.map((d) => (
+                <Link
+                  key={d.id}
+                  to={`/decks/${d.id}`}
+                  className="inline-flex min-h-8 max-w-[12rem] items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 text-xs hover:border-accent/40 hover:text-accent coarse:min-h-11"
+                  title={`Studied ${formatRelative(d.lastStudiedAt)}`}
+                >
+                  <DeckGlyph icon={d.icon} color={d.color} size="sm" className="!h-5 !w-5 !rounded-md" />
+                  <span className="truncate">{d.name}</span>
+                </Link>
+              ))}
+            </div>
+          )}
           {data.deckList.length === 0 ? (
             <EmptyState icon={<Layers className="h-5 w-5" />} title="No active decks" description="Create a deck or import cards to get going." className="py-8" />
           ) : (
@@ -267,6 +350,75 @@ export function DashboardPage() {
           </p>
         </section>
       </div>
+
+      {(published.length > 0 || (sharedRefs?.length ?? 0) > 0) && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          {published.length > 0 && (
+            <section className="min-w-0" aria-labelledby="published-title">
+              <SectionTitle>
+                <span id="published-title" className="inline-flex items-center gap-1.5">
+                  <Globe className="h-4 w-4 text-muted" aria-hidden /> My published decks
+                </span>
+              </SectionTitle>
+              <ul className="panel divide-y divide-border overflow-hidden">
+                {published.slice(0, 6).map((d) => (
+                  <li key={d.id} className="flex items-center gap-3 px-4 py-3">
+                    <DeckGlyph icon={d.icon} color={d.color} size="sm" />
+                    <Link to={`/decks/${d.id}`} className="min-w-0 flex-1 py-1">
+                      <span className="block truncate text-sm font-medium hover:text-accent">{d.name}</span>
+                      <span className="block truncate text-xs text-muted">
+                        {d.share!.subject} · {d.share!.publishedAt ? `published ${formatRelative(d.share!.publishedAt)}` : 'not published yet'}
+                      </span>
+                    </Link>
+                    {underReview.has(d.share!.slug) ? (
+                      <Badge tone="warning">Under review</Badge>
+                    ) : (
+                      <Badge tone="accent">
+                        {d.share!.visibility === 'public' ? <Globe className="mr-1 h-3 w-3" aria-hidden /> : <Link2 className="mr-1 h-3 w-3" aria-hidden />}
+                        {d.share!.visibility === 'public' ? 'Public' : 'Link'}
+                      </Badge>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {sharedRefs && sharedRefs.length > 0 && (
+            <section className="min-w-0" aria-labelledby="shared-title">
+              <SectionTitle
+                action={
+                  CLOUD_ENABLED ? (
+                    <Link to="/explore" className="inline-flex min-h-8 items-center text-xs font-medium text-accent hover:underline coarse:min-h-11 coarse:text-sm">
+                      Explore
+                    </Link>
+                  ) : undefined
+                }
+              >
+                <span id="shared-title" className="inline-flex items-center gap-1.5">
+                  <Users className="h-4 w-4 text-muted" aria-hidden /> Shared with me
+                </span>
+              </SectionTitle>
+              <ul className="panel divide-y divide-border overflow-hidden">
+                {sharedRefs.slice(0, 6).map((r) => {
+                  const saved = r.savedDeckId && data.deckIds.has(r.savedDeckId);
+                  return (
+                    <li key={r.slug} className="flex items-center gap-3 px-4 py-3">
+                      <DeckGlyph icon={r.icon} color={r.color} size="sm" />
+                      <Link to={saved ? `/decks/${r.savedDeckId}` : `/deck/${r.slug}`} className="min-w-0 flex-1 py-1">
+                        <span className="block truncate text-sm font-medium hover:text-accent">{r.title}</span>
+                        <span className="block truncate text-xs text-muted">
+                          by {r.authorName} · {plural(r.cardCount, 'card')}
+                        </span>
+                      </Link>
+                      {saved ? <Badge tone="success">Saved</Badge> : <Badge>Viewed {formatRelative(r.openedAt)}</Badge>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
 
       {data.recentSessions.length > 0 && (
         <Disclosure summary="Recent study sessions" icon={<Wand2 className="h-4 w-4" />}>

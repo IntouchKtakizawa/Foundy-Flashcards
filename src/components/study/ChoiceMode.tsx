@@ -4,7 +4,7 @@ import { CheckCircle2, ListChecks, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, Kbd } from '@/components/ui/misc';
 import { MarkdownView } from '@/components/card/MarkdownView';
-import { logReview } from '@/db/repo';
+import { useStudyWriter } from './StudyPersistence';
 import { buildChoiceQuestion, distinctAnswerCount, type ChoiceQuestion } from '@/lib/study/multipleChoice';
 import { studyHref } from '@/lib/study/links';
 import { cn } from '@/lib/utils';
@@ -20,6 +20,7 @@ interface Miss {
 }
 
 export function ChoiceMode({ cards, pool, deckIds, sessionId, onComplete }: ModeProps) {
+  const { logReview } = useStudyWriter();
   const { prefs } = usePreferences();
   const enoughAnswers = useMemo(() => distinctAnswerCount(pool) >= 2, [pool]);
   const questions = useMemo(

@@ -2,7 +2,7 @@
 
 **Learn smarter. Remember longer.**
 
-Foundy Flashcards is a free, privacy-first flashcard app by **DevFoundy**. It helps students memorise information through active recall, spaced repetition (FSRS) and interactive revision — with no account, no server, no tracking and no limits.
+Foundy Flashcards is a free, privacy-first flashcard app by **DevFoundy**. It helps students memorise information through active recall, spaced repetition (FSRS) and interactive revision — with no tracking and no limits. It works fully offline with no account; signing in with Google is optional and adds cloud backup, sync across devices, and deck sharing.
 
 **Live app:** https://intouchktakizawa.github.io/Foundy-Flashcards/
 
@@ -23,6 +23,10 @@ Foundy Flashcards is a free, privacy-first flashcard app by **DevFoundy**. It he
 - **Session results** — reviewed, correct, incorrect, accuracy, duration, cards needing revision and deck mastery progress.
 - **Progress** (statistics) — daily/weekly/monthly activity, accuracy trend, streaks, total study time, mastery distribution, difficult cards, deck performance, upcoming workload and a revision calendar. Every number comes from your own study history.
 - **Backups** — export a deck (JSON/CSV/TXT), all decks, or a complete backup including study history, scheduling, folders and preferences. Restores are validated first and can **merge** or **replace**.
+- **Google account (optional)** — sign in with Google, no new password. Decks, folders, cards, images, FSRS progress, study history and settings sync automatically between devices, with a live sync status, automatic retries, and changes queued while offline. Signing out removes the account's data from shared computers.
+- **Sharing** — press Share, choose *Private*, *Anyone with the link* or *Public*, copy the link. Viewers can study the deck or save their own copy with independent progress; they can never edit yours. Revoke at any time; the link stays the same.
+- **Explore** — a public library of decks from other students: search, filter by subject and tag, featured and recent decks, preview before saving, and reporting with automatic hiding for review.
+- **Bring your local cards along** — on first sign-in, preview and import the cards already on the device, with duplicate detection and progress kept. The local library is never deleted.
 - **Offline PWA** — installable, works fully offline (studying, creating and importing). Updates never touch your data.
 - **Works on every device** — phones (portrait and landscape), tablets and desktops from 320px to 1920px wide. A thumb-reach bottom bar on phones, 44px tap targets on touch screens, swipe and tap in study sessions, 16px inputs so iOS doesn't zoom, and safe-area support for notched phones.
 - **Simple by default** — each screen leads with its main action (Study, Add cards, Import); folders, filters, multi-select, exam settings and advanced options sit behind "Filters", "Select" and "More options".
@@ -30,7 +34,7 @@ Foundy Flashcards is a free, privacy-first flashcard app by **DevFoundy**. It he
 
 ## Technology
 
-React 18 · TypeScript (strict) · Vite · Tailwind CSS · Framer Motion · Lucide · Dexie.js (IndexedDB) · ts-fsrs · Recharts · Mammoth.js · PDF.js · Papa Parse · marked + DOMPurify · KaTeX · docx · vite-plugin-pwa (Workbox) · Vitest.
+React 18 · TypeScript (strict) · Vite · Tailwind CSS · Framer Motion · Lucide · Dexie.js (IndexedDB) · Firebase (Auth, Firestore, Storage — optional, lazy-loaded) · ts-fsrs · Recharts · Mammoth.js · PDF.js · Papa Parse · marked + DOMPurify · KaTeX · docx · vite-plugin-pwa (Workbox) · Vitest.
 
 ## Getting started
 
@@ -60,13 +64,19 @@ npm run build                                   # served from /
 BASE_PATH=/Foundy-Flashcards/ npm run build     # served from a sub-path (GitHub Pages project site)
 ```
 
-Optional build-time variables (see `.env.example`): `BASE_PATH`, `VITE_DEVFOUNDY_URL` (shows a link on the About page) and `VITE_SOURCE_URL`.
+Optional build-time variables (see `.env.example`): `BASE_PATH`, `VITE_DEVFOUNDY_URL` (shows a link on the About page), `VITE_SOURCE_URL`, and the `VITE_FIREBASE_*` values that turn on sign-in, sync and sharing. Without them the build is the local-only app.
+
+### Cloud features
+
+See **[docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)** for the Firebase console setup, security rules and indexes, Storage CORS, moderators, the deployment checklist and how sync works. `npm run test:rules` runs the Firestore security-rules tests against the Firebase Emulator (Java 21+).
 
 ## Deployment
 
 The app is a static site and uses hash-based routing, so deep links work on any static host without rewrite rules.
 
 **GitHub Pages** — `.github/workflows/deploy.yml` typechecks, tests, builds with `BASE_PATH=/<repo>/` and deploys automatically on every push to `main` (*Settings → Pages → Source: GitHub Actions*). Pull requests are typechecked, tested and built but not deployed. For a manual deploy without Actions, `npm run deploy:gh-pages` publishes `dist/` to a `gh-pages` branch instead.
+
+**Firebase Hosting** (recommended with cloud features) — `firebase deploy --only hosting` serves `dist/`, keeps Google sign-in on your own domain (most reliable on Safari/iOS), and `firebase.json` already sets rewrites and headers. GitHub Pages works too, using popup sign-in; add the Firebase values as repository variables. Details in [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md).
 
 **Cloudflare Pages** — build command `npm run build`, output directory `dist`, environment variable `NODE_VERSION=22`. `public/_headers` adds security headers.
 
@@ -95,9 +105,10 @@ Each card is validated independently: a document with 100 cards and 7 mistakes i
 
 ## Privacy architecture
 
-- All data is stored locally in IndexedDB (via Dexie). There is no backend, account, API key or cloud sync.
+- **Signed out (default):** all data is stored locally in IndexedDB (via Dexie). Nothing is sent anywhere, and the Firebase SDK isn't even downloaded.
+- **Signed in (optional):** each Google account has its own local database and its own private area in Firestore (`users/{uid}`), readable only by that account under `firestore.rules`. Shared decks are separate snapshots of card content. Study progress and private decks are never in them. Authors appear under a public name they choose; email addresses are never shown. Signing out removes the account's data from the device unless the student keeps it.
 - Files are read with the File API and parsed in the browser (PDF.js worker and Mammoth are bundled). Nothing is uploaded.
-- No analytics, trackers or third-party requests. Fonts are self-hosted.
+- No analytics or trackers. Fonts are self-hosted. With cloud features enabled, the only third-party requests go to Google/Firebase, and the CSP allows only those.
 - Imported content is untrusted: Markdown is rendered through DOMPurify, a strict Content-Security-Policy is injected into production builds, JSON and backups are schema-checked, and oversized files are rejected.
 - The app asks the browser for persistent storage. Clearing site data still deletes everything, so the app reminds users to export backups.
 
@@ -106,13 +117,16 @@ Each card is validated independently: a document with 100 cards and 7 mistakes i
 ```text
 src/
   components/   UI primitives, layout, deck, card, import and study components
-  db/           Dexie schema + migrations (database.ts) and data services (repo.ts)
+  cloud/        Firebase (lazy-loaded): auth, Firestore sync adapter, images, sharing
+  db/           Dexie schema + migrations, per-account workspaces (database.ts) and data services (repo.ts)
+  sync/         offline-first sync engine, change tracking, merge rules, guest→account migration
   lib/
     parser/     QuickImport parser, validation, CSV/JSON readers, file extractors
     srs/        FSRS adapter and mastery levels
     study/      answer comparison, multiple-choice generation, study links
     analytics/  pure statistics functions
-    backup/     backup, restore and export
+    backup/     backup, restore, export and safety snapshots
+    sharing/    share links, search tokens, publish checks, saving shared copies
     markdown/   safe Markdown + maths rendering
     templates/  TXT/CSV/DOCX templates and the AI prompt
   pages/        route-level screens
@@ -124,7 +138,10 @@ The architecture leaves room for future features (optional AI generation, sync, 
 
 ## Known limitations
 
-- Data lives in one browser on one device; use backups to move between devices.
+- Without signing in, data lives in one browser on one device; use backups or sign in with Google to move between devices.
+- Sharing is by link (and the public library); there is no "share with a specific person" invitation. "Shared with me" lists decks you opened or saved from a link.
+- Conflicting edits of the *same* card on two devices resolve to the newest; the other version is kept under Settings → Account → conflicts rather than merged line by line.
+- Moderation is report-based with automatic hiding after 3 reports and manual review by moderators; there is no automated content scanning (it would need Cloud Functions).
 - Scanned/image-only PDFs are not OCR'd. Legacy `.doc` files are not supported (use `.docx`).
 - Written-answer marking is text comparison only — it cannot judge meaning, so a manual override is always available.
 - Images are stored inside the database (downscaled to 1200 px) and count towards browser storage quota.

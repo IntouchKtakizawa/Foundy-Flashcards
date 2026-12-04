@@ -5,7 +5,7 @@ import { Input, Select } from '@/components/ui/Field';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Segmented } from '@/components/ui/misc';
 import { MarkdownView } from '@/components/card/MarkdownView';
-import { logReview } from '@/db/repo';
+import { useStudyWriter } from './StudyPersistence';
 import { compareAnswer } from '@/lib/study/answerCompare';
 import { buildChoiceQuestion, distinctAnswerCount, type ChoiceQuestion } from '@/lib/study/multipleChoice';
 import { cn, formatClock, pct, shuffle } from '@/lib/utils';
@@ -97,6 +97,7 @@ function ExamSetup({ cards, pool, onStart }: { cards: Flashcard[]; pool: Flashca
 }
 
 function ExamRunner({ cards, pool, sessionId, onComplete, config }: ModeProps & { config: ExamConfig }) {
+  const { logReview } = useStudyWriter();
   const { prefs } = usePreferences();
   const questions = useMemo<ExamQuestion[]>(() => {
     return shuffle(cards)

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Flag, Lightbulb, RotateCcw, Shuffle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Kbd } from '@/components/ui/misc';
-import { logReview, setCardFlag } from '@/db/repo';
+import { useStudyWriter } from './StudyPersistence';
 import { usePreferences } from '@/state/preferences';
 import { cn, shuffle } from '@/lib/utils';
 import type { Flashcard } from '@/types';
@@ -12,6 +12,7 @@ import { useStudyKeys } from './useStudyKeys';
 import type { ModeProps } from './types';
 
 export function ClassicMode({ cards, sessionId, onComplete }: ModeProps) {
+  const { logReview, setCardFlag } = useStudyWriter();
   const { reducedMotion, prefs } = usePreferences();
   const [order, setOrder] = useState<Flashcard[]>(cards);
   const [shuffled, setShuffled] = useState(false);

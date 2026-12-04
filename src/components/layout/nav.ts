@@ -1,4 +1,4 @@
-import { ChartColumn, GraduationCap, House, Info, Layers, Settings, Upload, type LucideIcon } from 'lucide-react';
+import { ChartColumn, Compass, GraduationCap, House, Info, Layers, Settings, Upload, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -7,6 +7,8 @@ export interface NavItem {
   short?: string;
   icon: LucideIcon;
   end?: boolean;
+  /** Left out of the phone bottom bar (which holds five items). */
+  hideOnPhone?: boolean;
 }
 
 /**
@@ -17,7 +19,8 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Home', icon: House, end: true },
   { to: '/decks', label: 'My decks', short: 'Decks', icon: Layers },
   { to: '/study', label: 'Study', icon: GraduationCap },
-  { to: '/import', label: 'Import cards', short: 'Import', icon: Upload },
+  { to: '/explore', label: 'Explore', icon: Compass },
+  { to: '/import', label: 'Import cards', short: 'Import', icon: Upload, hideOnPhone: true },
   { to: '/stats', label: 'Progress', icon: ChartColumn },
 ];
 

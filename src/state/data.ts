@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/database';
-import type { Deck, Flashcard, Folder, ReviewLog, StudySession } from '@/types';
+import type { Deck, Flashcard, Folder, ReviewLog, SharedRef, StudySession } from '@/types';
 
 /**
  * Reactive data hooks. Dexie's live queries re-run automatically whenever
@@ -41,6 +41,11 @@ export function useReviews(sinceMs?: number): ReviewLog[] | undefined {
 
 export function useSessions(): StudySession[] | undefined {
   return useLiveQuery(() => db.sessions.orderBy('startedAt').reverse().toArray(), []);
+}
+
+/** Shared decks opened or saved from a link, most recent first ("Shared with me"). */
+export function useSharedRefs(): SharedRef[] | undefined {
+  return useLiveQuery(() => db.sharedRefs.orderBy('openedAt').reverse().toArray(), []);
 }
 
 /** Group cards by deck id for quick per-deck summaries. */

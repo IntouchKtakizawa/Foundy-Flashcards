@@ -17,6 +17,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Share2,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -38,6 +39,7 @@ import { Badge, Checkbox, EmptyState, Progress, Skeleton } from '@/components/ui
 import { DeckGlyph } from '@/components/deck/deckVisuals';
 import { useDeckActions } from '@/components/deck/useDeckActions';
 import { MarkdownView } from '@/components/card/MarkdownView';
+import { ShareDialog } from '@/components/deck/ShareDialog';
 
 type CardFilter = 'all' | 'due' | 'new' | 'flagged' | 'mastered';
 
@@ -61,6 +63,7 @@ export function DeckDetailPage() {
   const [expanded, setExpanded] = useState<string | null>(highlight);
   const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
 
@@ -159,8 +162,20 @@ export function DeckDetailPage() {
         <div className="min-w-0 flex-1">
           <h1 className="break-words text-xl font-semibold sm:text-2xl">{deck.name}</h1>
           {deck.description && <p className="mt-1 max-w-2xl text-sm text-muted">{deck.description}</p>}
-          {(deck.archived || deck.tags.length > 0) && (
+          {deck.origin && (
+            <p className="mt-1 text-xs text-muted">
+              Saved from{' '}
+              <Link to={`/deck/${deck.origin.slug}`} className="font-medium text-accent hover:underline">
+                {deck.origin.title}
+              </Link>{' '}
+              by {deck.origin.authorName} · your own copy with its own progress
+            </p>
+          )}
+          {(deck.archived || deck.tags.length > 0 || (deck.share && deck.share.visibility !== 'private')) && (
             <div className="mt-2 flex flex-wrap gap-1.5">
+              {deck.share && deck.share.visibility !== 'private' ? (
+                <Badge tone="accent">{deck.share.visibility === 'public' ? 'Public' : 'Link sharing'}</Badge>
+              ) : null}
               {deck.archived ? <Badge tone="warning">Archived</Badge> : null}
               {deck.tags.map((t) => (
                 <Badge key={t}>#{t}</Badge>
@@ -168,6 +183,9 @@ export function DeckDetailPage() {
             </div>
           )}
         </div>
+        <Button variant="outline" icon={<Share2 className="h-4 w-4" />} onClick={() => setShareOpen(true)} className="shrink-0 coarse:h-11" aria-label="Share deck">
+          <span className="hidden sm:inline">Share</span>
+        </Button>
         <Menu
           label="Deck actions"
           items={itemsFor(deck)}
@@ -349,6 +367,7 @@ export function DeckDetailPage() {
         </section>
       )}
 
+      <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} deck={deck} cards={cards} />
       {dialogs}
 
       <ConfirmDialog

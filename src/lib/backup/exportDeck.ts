@@ -1,4 +1,4 @@
-import { db } from '@/db/database';
+import { db, type FoundyDB } from '@/db/database';
 import { createBackup, createDeckFile } from './backup';
 import { toCsv } from '@/lib/parser/csv';
 import { toQuickImportText } from '@/lib/parser/quickImport';
@@ -37,4 +37,10 @@ export async function exportFullBackup(): Promise<void> {
   const backup = await createBackup();
   downloadText(JSON.stringify(backup), `foundy-backup-${stamp()}.json`, 'application/json');
   await db.meta.put({ key: 'lastBackupAt', value: Date.now() });
+}
+
+/** Download a full backup of a specific workspace (e.g. the signed-out library before migrating it). */
+export async function exportBackupOf(database: FoundyDB, prefix: string): Promise<void> {
+  const backup = await createBackup(database);
+  downloadText(JSON.stringify(backup), `${prefix}-${stamp()}.json`, 'application/json');
 }
