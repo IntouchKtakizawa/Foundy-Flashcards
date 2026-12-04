@@ -184,9 +184,10 @@ describe.skipIf(!hasEmulator)('shared decks', () => {
 
   it('does not let a reporter hide a deck before the threshold', async () => {
     await seedDeck('pub-aaaaaa', { reportCount: 0 });
-    const b = writeBatch(bob());
-    b.set(doc(bob(), 'publicDecks/pub-aaaaaa/reports/bob'), { reason: 'spam', details: '', reporterUid: 'bob', createdAt: serverTimestamp() });
-    b.update(doc(bob(), 'publicDecks/pub-aaaaaa'), { reportCount: increment(1), hidden: true });
+    const db = bob();
+    const b = writeBatch(db);
+    b.set(doc(db, 'publicDecks/pub-aaaaaa/reports/bob'), { reason: 'spam', details: '', reporterUid: 'bob', createdAt: serverTimestamp() });
+    b.update(doc(db, 'publicDecks/pub-aaaaaa'), { reportCount: increment(1), hidden: true });
     await assertFails(b.commit());
   });
 });

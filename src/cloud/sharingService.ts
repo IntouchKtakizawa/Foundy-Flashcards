@@ -237,7 +237,7 @@ export async function setVisibility(slug: string, visibility: ShareVisibility): 
   await batch.commit();
 }
 
-/** Stop sharing and delete the shared copy entirely (cards and images). */
+/** Stop sharing and delete the shared copy's cards and images. The link stays reserved for you. */
 export async function deleteSharedDeck(slug: string): Promise<void> {
   const { firestore, storage } = getFirebase();
   const snap = await getDocsFromServer(chunksCol(slug));
@@ -247,9 +247,12 @@ export async function deleteSharedDeck(slug: string): Promise<void> {
       [c.questionImage, c.answerImage].forEach((u) => u && u.startsWith('https://') && images.add(u));
     }),
   );
+  // Keep an empty, private placeholder instead of deleting the summary: the
+  // link stays owned by you forever, so nobody who saw it can republish
+  // different content under the same address.
   const batch = writeBatch(firestore);
   snap.docs.forEach((d) => batch.delete(d.ref));
-  batch.delete(deckRef(slug));
+  batch.set(deckRef(slug), { visibility: 'private', cardCount: 0, chunkCount: 0, description: '', searchTokens: [], updatedAt: serverTimestamp() }, { merge: true });
   await batch.commit();
   if (storage && images.size) {
     const store = new ImageStore(storage, `publicDecks/${slug}/images`);
