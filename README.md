@@ -4,7 +4,7 @@
 
 Foundy Flashcards is a free, privacy-first flashcard app by **DevFoundy**. It helps students memorise information through active recall, spaced repetition (FSRS) and interactive revision — with no tracking and no limits. It works fully offline with no account; signing in with Google is optional and adds cloud backup, sync across devices, and deck sharing.
 
-**Live app:** https://intouchktakizawa.github.io/Foundy-Flashcards/
+**Live app:** https://foundyflashcards.is-local.org/
 
 ---
 
