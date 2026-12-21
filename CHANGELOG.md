@@ -3,6 +3,7 @@
 All notable changes to Foundy Flashcards are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased] — cloud platform
+- Production Firebase project `foundyflashcards` activated: Google sign-in, cloud sync, sharing and Explore are enabled in the live build via GitHub Actions repository variables (Spark plan, no Analytics, Cloud Storage left off). Firestore rules and indexes deployed.
 
 Optional Google accounts, cloud sync, sharing and a public library. Without
 Firebase configured, the app builds and behaves exactly as before.

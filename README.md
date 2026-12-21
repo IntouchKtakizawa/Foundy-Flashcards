@@ -70,6 +70,10 @@ Optional build-time variables (see `.env.example`): `BASE_PATH`, `VITE_DEVFOUNDY
 
 See **[docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)** for the Firebase console setup, security rules and indexes, Storage CORS, moderators, the deployment checklist and how sync works. `npm run test:rules` runs the Firestore security-rules tests against the Firebase Emulator (Java 21+).
 
+### Production status
+
+The live site (<https://foundyflashcards.is-local.org/>) is built with the `foundyflashcards` Firebase project (Spark plan; Authentication + Firestore only, Storage and Analytics off). The `VITE_FIREBASE_*` and `VITE_PUBLIC_APP_URL` values are GitHub Actions repository variables; the Firebase web config is public by design and protected by the Firestore rules in this repo. Add the custom domain under *Authentication → Settings → Authorized domains*.
+
 ## Deployment
 
 The app is a static site and uses hash-based routing, so deep links work on any static host without rewrite rules.
