@@ -166,7 +166,7 @@ export function StatisticsPage() {
             <p className="mb-2 text-xs font-medium text-muted">Accuracy trend</p>
             <div className="h-56" role="img" aria-label="Line chart of accuracy over time">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={data.activity} margin={{ top: 4, right: 8, bottom: 0, left: -24 }}>
+                <LineChart data={data.activity} margin={{ top: 4, right: 8, bottom: 0, left: -12 }}>
                   <CartesianGrid vertical={false} stroke={colors.border} strokeDasharray="3 3" />
                   <XAxis dataKey="label" {...axis} interval="preserveStartEnd" minTickGap={16} />
                   <YAxis domain={[0, 100]} unit="%" {...axis} />

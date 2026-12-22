@@ -311,7 +311,7 @@ export function DashboardPage() {
                   <DeckGlyph icon={deck.icon} color={deck.color} />
                   <Link to={`/decks/${deck.id}`} className="min-w-0 flex-1 py-1">
                     <span className="block truncate text-sm font-medium hover:text-accent">{deck.name}</span>
-                    <span className="block truncate text-xs text-muted">
+                    <span className="block text-xs text-muted">
                       {summary.due > 0 ? `${summary.due} to review` : summary.newCount > 0 ? `${summary.newCount} new` : 'Nothing due'} · {plural(summary.total, 'card')} · {summary.masteryPct}% mastered
                     </span>
                   </Link>
@@ -341,7 +341,7 @@ export function DashboardPage() {
               <span id="ahead-title">Next 7 days</span>
             </SectionTitle>
             {data.forecast.some((d) => d.count) ? (
-              <DayBars label="Scheduled reviews for the next 7 days" unit="due" highlight={0} data={data.forecast.map((d) => ({ key: d.key, label: d.label, value: d.count }))} />
+              <DayBars label="Scheduled reviews for the next 7 days" unit="due" highlight={0} data={data.forecast.map((d, i) => ({ key: d.key, label: i < 2 ? d.label : new Date(`${d.key}T12:00`).toLocaleDateString(undefined, { weekday: 'short' }), value: d.count }))} />
             ) : (
               <p className="text-sm text-muted">No reviews scheduled this week. Dates appear after you study with spaced repetition.</p>
             )}
