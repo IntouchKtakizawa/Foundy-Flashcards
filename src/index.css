@@ -21,11 +21,11 @@
   --danger: 200 38 52;
   --warning: 176 106 0;
 
-  /* Accent (DevFoundy studio palette) */
-  --accent: 51 57 169;
-  --accent-strong: 41 48 147;
+  /* Accent: DevFoundy orange (logo #ec6741), darkened for text contrast */
+  --accent: 184 66 31;
+  --accent-strong: 156 53 22;
   --accent-fg: 255 255 255;
-  --accent-soft: 230 229 248;
+  --accent-soft: 252 233 224;
 
   color-scheme: light;
 }
@@ -42,10 +42,10 @@
   --danger: 248 100 112;
   --warning: 240 180 60;
 
-  --accent: 177 179 255;
-  --accent-strong: 204 205 255;
-  --accent-fg: 20 12 40;
-  --accent-soft: 45 44 71;
+  --accent: 244 142 107;
+  --accent-strong: 248 172 144;
+  --accent-fg: 38 14 4;
+  --accent-soft: 64 34 25;
 
   color-scheme: dark;
 }

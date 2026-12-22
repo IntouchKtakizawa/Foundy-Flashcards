@@ -1,4 +1,5 @@
 import { db } from './database';
+import { addToTrash } from './trash';
 import { newSrsState, schedule } from '@/lib/srs/fsrs';
 import { uid } from '@/lib/utils';
 import {
@@ -93,12 +94,20 @@ export async function duplicateDeck(id: string): Promise<Deck | null> {
   return copy;
 }
 
-export async function deleteDeck(id: string): Promise<void> {
-  await db.transaction('rw', [db.decks, db.cards, db.reviews], async () => {
+export async function deleteDeck(id: string): Promise<string | null> {
+  let trashId: string | null = null;
+  await db.transaction('rw', [db.decks, db.cards, db.reviews, db.meta], async () => {
+    const deck = await db.decks.get(id);
+    if (deck) {
+      const cards = await db.cards.where('deckId').equals(id).toArray();
+      const reviews = await db.reviews.where('deckId').equals(id).toArray();
+      trashId = await addToTrash({ kind: 'deck', label: deck.name, decks: [deck], cards, reviews });
+    }
     await db.cards.where('deckId').equals(id).delete();
     await db.reviews.where('deckId').equals(id).delete();
     await db.decks.delete(id);
   });
+  return trashId;
 }
 
 /** Move every card from `sourceIds` into `targetId` and delete the sources. */
@@ -206,11 +215,19 @@ export async function duplicateCard(id: string): Promise<Flashcard | null> {
   return copy;
 }
 
-export async function deleteCards(ids: string[]): Promise<void> {
-  await db.transaction('rw', db.cards, db.reviews, async () => {
+export async function deleteCards(ids: string[]): Promise<string | null> {
+  let trashId: string | null = null;
+  await db.transaction('rw', db.cards, db.reviews, db.meta, async () => {
+    const cards = (await db.cards.bulkGet(ids)).filter((c): c is Flashcard => !!c);
+    if (cards.length) {
+      const reviews = await db.reviews.where('cardId').anyOf(ids).toArray();
+      const label = cards.length === 1 ? cards[0].question.slice(0, 80) : `${cards.length} cards`;
+      trashId = await addToTrash({ kind: 'cards', label, decks: [], cards, reviews });
+    }
     await db.cards.bulkDelete(ids);
     await db.reviews.where('cardId').anyOf(ids).delete();
   });
+  return trashId;
 }
 
 export async function reorderCards(deckId: string, orderedIds: string[]): Promise<void> {
