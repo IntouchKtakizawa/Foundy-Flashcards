@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accuracy, computeStreak, dailyActivity, summariseCards, upcomingWorkload } from './stats';
+import { accuracy, computeStreak, dailyActivity, reviewRecall, summariseCards, upcomingWorkload } from './stats';
 import { newSrsState, schedule } from '@/lib/srs/fsrs';
 
 const DAY = 86_400_000;
@@ -21,6 +21,13 @@ describe('analytics', () => {
   it('calculates accuracy from real reviews only', () => {
     expect(accuracy([])).toBeNull();
     expect(accuracy([{ correct: true }, { correct: false }, { correct: true }, { correct: true }])).toBe(75);
+  });
+
+  it('measures recall only on review-state spaced-repetition answers', () => {
+    const r = { mode: 'srs' as const, prevState: 2 as const, correct: true, reviewedAt: 10 };
+    const log = [r, { ...r, correct: false }, { ...r, prevState: 0 as const }, { ...r, mode: 'classic' as const }, { ...r, reviewedAt: 1 }];
+    expect(reviewRecall(log, 5)).toEqual({ total: 2, pct: 50 });
+    expect(reviewRecall([])).toEqual({ total: 0, pct: null });
   });
 
   it('buckets daily activity', () => {

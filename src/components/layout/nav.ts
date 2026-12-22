@@ -1,4 +1,4 @@
-import { ChartColumn, Compass, GraduationCap, House, Info, Layers, Settings, Upload, type LucideIcon } from 'lucide-react';
+import { ChartColumn, Compass, GraduationCap, House, Info, Layers, Settings, Trash2, Upload, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -24,8 +24,9 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/stats', label: 'Progress', icon: ChartColumn },
 ];
 
-/** Shown smaller, at the bottom of the sidebar (and in the phone top bar). */
+/** Shown smaller, at the bottom of the sidebar (phones reach these from the top bar and Settings). */
 export const SECONDARY_NAV: NavItem[] = [
+  { to: '/trash', label: 'Recently deleted', icon: Trash2 },
   { to: '/settings', label: 'Settings', icon: Settings },
   { to: '/about', label: 'About', icon: Info },
 ];

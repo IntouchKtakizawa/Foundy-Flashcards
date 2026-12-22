@@ -5,6 +5,7 @@ import { NAV_ITEMS, SECONDARY_NAV } from './nav';
 import { Wordmark, LogoMark } from './Logo';
 import { GlobalSearch } from './GlobalSearch';
 import { UpdatePrompt } from './UpdatePrompt';
+import { ReminderBanner } from './ReminderBanner';
 import { usePreferences } from '@/state/preferences';
 import { cn, isTypingTarget } from '@/lib/utils';
 import { Kbd } from '@/components/ui/misc';
@@ -61,14 +62,21 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen bg-bg safe-x">
-      <a href="#main" className="sr-only z-[70] rounded-lg bg-accent px-3 py-2 text-accent-fg focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
+      {/* HashRouter owns the URL hash, so move focus instead of following "#main". */}
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('main')?.focus();
+        }}
+        className="sr-only z-[70] rounded-lg bg-accent px-3 py-2 text-accent-fg focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
         Skip to content
       </a>
 
       {/* Tablet / desktop sidebar */}
       <aside
         className={cn(
-          'sticky top-0 hidden h-screen shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 md:flex',
+          'sticky top-0 hidden h-screen shrink-0 flex-col overflow-y-auto border-r border-border bg-surface transition-[width] duration-200 md:flex',
           collapsed ? 'w-[68px]' : 'w-56',
         )}
         aria-label="Primary"
@@ -97,7 +105,7 @@ export function AppShell() {
             )}
           </button>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Main navigation">
+        <nav className="flex-1 space-y-1 p-3" aria-label="Main navigation">
           {NAV_ITEMS.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} title={collapsed ? item.label : undefined} className={({ isActive }) => sideLink(isActive)}>
               <item.icon className="h-[18px] w-[18px] shrink-0" aria-hidden />
@@ -116,6 +124,7 @@ export function AppShell() {
               <WifiOff className="h-3.5 w-3.5" aria-hidden /> Offline — everything still works{cloudEnabled ? ', changes sync later' : ''}
             </div>
           )}
+          {!online && collapsed && <WifiOff className="mx-auto h-4 w-4 text-warning" aria-label="Offline" />}
           {SECONDARY_NAV.map((item) => (
             <NavLink key={item.to} to={item.to} title={collapsed ? item.label : undefined} className={({ isActive }) => sideLink(isActive)}>
               <item.icon className="h-[18px] w-[18px] shrink-0" aria-hidden />
@@ -168,6 +177,7 @@ export function AppShell() {
               isSession ? 'max-w-5xl pb-6 pt-[max(1rem,env(safe-area-inset-top))]' : 'max-w-6xl pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-5',
             )}
           >
+            {!isSession && <ReminderBanner />}
             <Outlet />
           </div>
         </main>

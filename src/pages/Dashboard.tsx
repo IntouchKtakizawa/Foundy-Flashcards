@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ArrowRight, BookOpen, Cloud, Compass, Flame, Globe, Layers, Link2, Plus, Sparkles, Upload, Users, Wand2 } from 'lucide-react';
+import { ArrowRight, BookOpen, CalendarDays, Cloud, Compass, Flame, Globe, Layers, Link2, Plus, Sparkles, Upload, Users, Wand2 } from 'lucide-react';
 import { useAllCards, useDecks, useReviews, useSessions, useSharedRefs, groupByDeck } from '@/state/data';
 import { useAuth } from '@/state/auth';
 import { useSync } from '@/state/sync';
@@ -9,15 +8,16 @@ import { CLOUD_ENABLED } from '@/cloud/config';
 import { SyncStatusCard } from '@/components/account/SyncIndicator';
 import { usePreferences } from '@/state/preferences';
 import { useToast } from '@/state/toast';
-import { accuracy, computeStreak, dailyActivity, summariseCards } from '@/lib/analytics/stats';
+import { accuracy, computeStreak, dailyActivity, summariseCards, upcomingWorkload } from '@/lib/analytics/stats';
+import { nextDueAt } from '@/lib/analytics/calendar';
 import { createSampleDeck } from '@/lib/sampleDeck';
 import { studyHref } from '@/lib/study/links';
-import { cn, DAY_MS, formatDuration, formatRelative, plural, startOfDay } from '@/lib/utils';
+import { cn, DAY_MS, formatDuration, formatRelative, pct, plural, startOfDay } from '@/lib/utils';
 import { STUDY_MODE_LABELS } from '@/types';
 import { Button } from '@/components/ui/Button';
 import { Badge, Disclosure, EmptyState, Progress, SectionTitle, Skeleton } from '@/components/ui/misc';
 import { DeckGlyph } from '@/components/deck/deckVisuals';
-import { tooltipStyle, useChartColors } from '@/components/charts/useChartColors';
+import { DayBars } from '@/components/charts/DayBars';
 
 function greeting() {
   const h = new Date().getHours();
@@ -33,7 +33,6 @@ export function DashboardPage() {
   const reviews = useReviews(startOfDay() - 400 * DAY_MS);
   const sessions = useSessions();
   const { prefs } = usePreferences();
-  const colors = useChartColors();
   const navigate = useNavigate();
   const toast = useToast();
   const [creatingSample, setCreatingSample] = useState(false);
@@ -93,6 +92,8 @@ export function DashboardPage() {
       acc: accuracy(reviews),
       streak: computeStreak(reviews, now),
       week: dailyActivity(reviews, 7, now),
+      forecast: upcomingWorkload(activeCards, 7, now),
+      nextDue: nextDueAt(activeCards, now),
       reviewsToday,
       recommended,
       recent,
@@ -148,7 +149,6 @@ export function DashboardPage() {
   }
 
   const isNewUser = data.totalDecks === 0 && data.archivedDecks === 0;
-  const targetPct = Math.min(100, (data.reviewsToday / Math.max(1, prefs.dailyTarget)) * 100);
 
   if (isNewUser) {
     const options = [
@@ -162,7 +162,7 @@ export function DashboardPage() {
         <p className="text-sm font-medium text-accent">Welcome to Foundy Flashcards</p>
         <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">How do you want to start?</h1>
         <p className="mt-2 max-w-xl text-sm text-muted">
-          Make a deck, add cards, then study a few minutes a day — Foundy works out what to review and when.{' '}
+          Make a deck, add cards and study. Foundy schedules when each card comes back for review.{' '}
           {CLOUD_ENABLED
             ? signedIn
               ? 'Your decks are saved to your Google account and sync to every device you sign in on.'
@@ -202,10 +202,13 @@ export function DashboardPage() {
   const fresh = data.overall.newCount;
   const hero =
     due > 0
-      ? { title: `${plural(due, 'card')} to review`, text: 'Reviewing now keeps them fresh in your memory.', cta: 'Start review', href: studyHref({ deckIds: data.dueDeckIds, mode: 'srs' }) }
+      ? { title: `${plural(due, 'card')} to review`, text: `These have reached their scheduled review date${fresh ? `. ${plural(fresh, 'new card')} also waiting` : ''}.`, cta: 'Start review', href: studyHref({ deckIds: data.dueDeckIds, mode: 'srs' }) }
       : fresh > 0
-        ? { title: `${plural(fresh, 'new card')} to learn`, text: 'Nothing is due for review, so this is a good time to learn something new.', cta: 'Start learning', href: studyHref({ deckIds: data.newDeckIds, mode: 'srs' }) }
-        : { title: 'You’re all caught up', text: data.overall.total ? 'Every card is scheduled for later. Practise anyway, or add more cards.' : 'Your decks are empty. Add some cards to start studying.', cta: data.overall.total ? 'Practise anyway' : 'Add cards', href: data.overall.total ? '/study' : '/import' };
+        ? { title: `${plural(fresh, 'new card')} to learn`, text: 'Nothing is due for review. Your daily new-card limit applies.', cta: 'Start learning', href: studyHref({ deckIds: data.newDeckIds, mode: 'srs' }) }
+        : data.overall.total
+          ? { title: 'You’re all caught up', text: data.nextDue ? `Next scheduled review ${formatRelative(data.nextDue)}. Practise any time, or add more cards.` : 'Practise any time, or add more cards.', cta: 'Practise anyway', href: '/study' }
+          : { title: 'No cards to study yet', text: 'Add some cards to your decks to start studying.', cta: 'Add cards', href: '/import' };
+  const goalMet = data.reviewsToday >= prefs.dailyTarget;
 
   return (
     <div className="space-y-6">
@@ -213,6 +216,43 @@ export function DashboardPage() {
         <p className="text-xs font-medium text-muted">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         <h1 className="mt-0.5 text-xl font-semibold sm:text-2xl">{greeting()}</h1>
       </div>
+
+      {/* Today: what to study now comes first. */}
+      <section className="panel overflow-hidden border-accent/30" aria-labelledby="today-title">
+        <div className="flex flex-col gap-5 bg-accent-soft/50 p-5 sm:p-7 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-accent">Study now</p>
+            <h2 id="today-title" className="mt-1 text-2xl font-semibold sm:text-3xl">
+              {hero.title}
+            </h2>
+            <p className="mt-1.5 max-w-md text-sm text-muted">{hero.text}</p>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row lg:shrink-0">
+            <Button size="lg" icon={<BookOpen className="h-5 w-5" />} onClick={() => navigate(hero.href)} className="w-full sm:w-auto">
+              {hero.cta}
+            </Button>
+            {hero.href !== '/import' && (
+              <Button size="lg" variant="outline" icon={<Plus className="h-5 w-5" />} onClick={() => navigate('/import')} className="w-full sm:w-auto">
+                Add cards
+              </Button>
+            )}
+          </div>
+        </div>
+        <div className="grid gap-px border-t border-border bg-border sm:grid-cols-2">
+          <div className="min-w-0 bg-surface px-5 py-3">
+            <p className="text-sm font-semibold tabular-nums">
+              {data.reviewsToday} <span className="font-normal text-muted">/ {prefs.dailyTarget} answers today{goalMet ? ' · goal reached' : ''}</span>
+            </p>
+            <Progress value={(data.reviewsToday / Math.max(1, prefs.dailyTarget)) * 100} label="Daily goal progress" size="sm" className="mt-1.5" tone={goalMet ? 'success' : 'accent'} />
+          </div>
+          <div className="flex min-w-0 items-center gap-3 bg-surface px-5 py-3">
+            <Flame className={cn('h-5 w-5 shrink-0', data.streak.current ? 'text-accent' : 'text-muted')} aria-hidden />
+            <p className="text-sm tabular-nums">
+              <span className="font-semibold">{data.streak.current}-day streak</span> <span className="text-muted">· {data.streak.studiedToday ? 'studied today' : 'not studied yet today'}</span>
+            </p>
+          </div>
+        </div>
+      </section>
 
       {CLOUD_ENABLED && !signedIn && auth.status !== 'loading' && (
         <section className="flex flex-col gap-3 rounded-xl border border-border bg-surface px-4 py-3 sm:flex-row sm:items-center" aria-label="Cloud backup">
@@ -230,41 +270,6 @@ export function DashboardPage() {
       )}
       {syncActive && <SyncStatusCard />}
 
-      {/* Today: one obvious next step. */}
-      <section className="panel overflow-hidden" aria-labelledby="today-title">
-        <div className="flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <h2 id="today-title" className="text-lg font-semibold sm:text-xl">
-              {hero.title}
-            </h2>
-            <p className="mt-1 max-w-md text-sm text-muted">{hero.text}</p>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row lg:shrink-0">
-            <Button size="lg" icon={<BookOpen className="h-5 w-5" />} onClick={() => navigate(hero.href)} className="w-full sm:w-auto">
-              {hero.cta}
-            </Button>
-            <Button size="lg" variant="outline" icon={<Plus className="h-5 w-5" />} onClick={() => navigate('/import')} className="w-full sm:w-auto">
-              Add cards
-            </Button>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 divide-x divide-border border-t border-border bg-subtle/40">
-          <div className="flex items-center gap-3 px-5 py-3">
-            <Flame className={cn('h-5 w-5 shrink-0', data.streak.current ? 'text-warning' : 'text-muted')} aria-hidden />
-            <div className="min-w-0">
-              <p className="text-sm font-semibold tabular-nums">{data.streak.current}-day streak</p>
-              <p className="truncate text-xs text-muted">{data.streak.studiedToday ? 'Studied today' : data.streak.current ? 'Study today to keep it' : `Best: ${plural(data.streak.longest, 'day')}`}</p>
-            </div>
-          </div>
-          <div className="min-w-0 px-5 py-3">
-            <p className="truncate text-sm font-semibold tabular-nums">
-              {data.reviewsToday} <span className="font-normal text-muted">/ {prefs.dailyTarget} cards today</span>
-            </p>
-            <Progress value={targetPct} label="Daily target progress" size="sm" className="mt-1.5" tone={targetPct >= 100 ? 'success' : 'accent'} />
-          </div>
-        </div>
-      </section>
-
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section className="min-w-0" aria-labelledby="decks-title">
           <SectionTitle
@@ -279,7 +284,7 @@ export function DashboardPage() {
               </div>
             }
           >
-            <span id="decks-title">Your decks</span>
+            <span id="decks-title">Up next</span>
           </SectionTitle>
           {data.recentlyStudied.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -307,7 +312,7 @@ export function DashboardPage() {
                   <Link to={`/decks/${deck.id}`} className="min-w-0 flex-1 py-1">
                     <span className="block truncate text-sm font-medium hover:text-accent">{deck.name}</span>
                     <span className="block truncate text-xs text-muted">
-                      {summary.due > 0 ? `${summary.due} to review` : summary.newCount > 0 ? `${summary.newCount} new` : 'Nothing due'} · {plural(summary.total, 'card')} · {summary.masteryPct}% learned
+                      {summary.due > 0 ? `${summary.due} to review` : summary.newCount > 0 ? `${summary.newCount} new` : 'Nothing due'} · {plural(summary.total, 'card')} · {summary.masteryPct}% mastered
                     </span>
                   </Link>
                   <Button
@@ -324,31 +329,33 @@ export function DashboardPage() {
           )}
         </section>
 
-        <section className="panel min-w-0 p-5" aria-labelledby="week-title">
-          <SectionTitle
-            action={
-              <Link to="/stats" className="inline-flex min-h-8 items-center text-xs font-medium text-accent hover:underline coarse:min-h-11 coarse:text-sm">
-                See progress
-              </Link>
-            }
-          >
-            <span id="week-title">This week</span>
-          </SectionTitle>
-          <div className="h-44" role="img" aria-label={`Cards reviewed per day this week: ${data.week.map((d) => `${d.label} ${d.reviews}`).join(', ')}`}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.week} margin={{ top: 4, right: 4, bottom: 0, left: -24 }}>
-                <CartesianGrid vertical={false} stroke={colors.border} strokeDasharray="3 3" />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: colors.muted, fontSize: 12 }} />
-                <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: colors.muted, fontSize: 12 }} />
-                <Tooltip cursor={{ fill: colors.subtle }} contentStyle={tooltipStyle(colors)} formatter={(v: number) => [v, 'Cards reviewed']} />
-                <Bar dataKey="reviews" fill={colors.accent} radius={[6, 6, 0, 0]} maxBarSize={32} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-          <p className="mt-3 text-xs text-muted">
-            {data.totalCards.toLocaleString()} cards in {plural(data.totalDecks, 'deck')} · accuracy {data.acc === null ? '—' : `${data.acc}%`}
-          </p>
-        </section>
+        <div className="min-w-0 space-y-6">
+          <section className="panel p-5" aria-labelledby="ahead-title">
+            <SectionTitle
+              action={
+                <Link to="/stats" className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-accent hover:underline coarse:min-h-11 coarse:text-sm">
+                  <CalendarDays className="h-3.5 w-3.5" aria-hidden /> Calendar
+                </Link>
+              }
+            >
+              <span id="ahead-title">Next 7 days</span>
+            </SectionTitle>
+            {data.forecast.some((d) => d.count) ? (
+              <DayBars label="Scheduled reviews for the next 7 days" unit="due" highlight={0} data={data.forecast.map((d) => ({ key: d.key, label: d.label, value: d.count }))} />
+            ) : (
+              <p className="text-sm text-muted">No reviews scheduled this week. Dates appear after you study with spaced repetition.</p>
+            )}
+          </section>
+          <section className="panel p-5" aria-labelledby="week-title">
+            <SectionTitle>
+              <span id="week-title">Past 7 days</span>
+            </SectionTitle>
+            <DayBars label="Answers recorded over the past 7 days" unit="answers" highlight={6} data={data.week.map((d) => ({ key: d.key, label: d.label, value: d.reviews }))} />
+            <p className="mt-3 text-xs text-muted">
+              {data.totalCards.toLocaleString()} cards in {plural(data.totalDecks, 'deck')} · {data.acc === null ? 'no answers yet' : `${data.acc}% correct`}
+            </p>
+          </section>
+        </div>
       </div>
 
       {(published.length > 0 || (sharedRefs?.length ?? 0) > 0) && (
@@ -427,7 +434,7 @@ export function DashboardPage() {
               <li key={s.id} className="min-w-0 text-sm">
                 <p className="truncate font-medium">{STUDY_MODE_LABELS[s.mode]}</p>
                 <p className="truncate text-xs text-muted">
-                  {names.join(', ') || 'Deleted deck'} · {s.total} cards · {s.total ? Math.round((s.correct / Math.max(1, s.correct + s.incorrect)) * 100) : 0}% · {formatDuration(s.durationMs)} · {formatRelative(s.endedAt)}
+                  {names.join(', ') || 'Deleted deck'} · {s.total} cards · {s.correct + s.incorrect ? `${pct(s.correct, s.correct + s.incorrect)}% correct` : 'no answers'} · {formatDuration(s.durationMs)} · {formatRelative(s.endedAt)}
                 </p>
               </li>
             ))}
