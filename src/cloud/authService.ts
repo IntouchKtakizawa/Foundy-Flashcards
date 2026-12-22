@@ -8,6 +8,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { doc, getDocFromServer, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { FIREBASE_CONFIG } from './config';
 import { getFirebase } from './firebase';
 
 /** What the app knows about the signed-in person. Email is never shown publicly. */
@@ -43,11 +44,33 @@ function provider() {
   return p;
 }
 
+const REDIRECT_KEY = 'foundy:redirectSignIn';
+
+/**
+ * Redirect sign-in keeps working only when the auth helper is served from this
+ * site: browsers that block third-party storage (Safari, Chrome, Firefox)
+ * otherwise come back signed out without any error.
+ */
+function sameSiteAuth(): boolean {
+  return typeof location !== 'undefined' && FIREBASE_CONFIG?.authDomain === location.host;
+}
+
+function rememberRedirect(on: boolean): boolean {
+  try {
+    const had = sessionStorage.getItem(REDIRECT_KEY) === '1';
+    if (on) sessionStorage.setItem(REDIRECT_KEY, '1');
+    else sessionStorage.removeItem(REDIRECT_KEY);
+    return had;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Google sign-in. A popup is used first because it works on every host
- * (including GitHub Pages). If the browser blocks popups, or does not support
- * them (some in-app browsers and iOS home-screen apps), fall back to a full
- * redirect.
+ * (including GitHub Pages). Where popups are not supported at all (some in-app
+ * browsers and home-screen apps), fall back to a full redirect. A blocked popup
+ * only redirects when that can actually work.
  */
 export async function signInWithGoogle(): Promise<void> {
   const { auth } = getFirebase();
@@ -55,7 +78,8 @@ export async function signInWithGoogle(): Promise<void> {
     await signInWithPopup(auth, provider());
   } catch (e) {
     const code = (e as { code?: string }).code ?? '';
-    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-environment' || code === 'auth/web-storage-unsupported') {
+    if (code === 'auth/operation-not-supported-in-environment' || (code === 'auth/popup-blocked' && sameSiteAuth())) {
+      rememberRedirect(true);
       await signInWithRedirect(auth, provider());
       return;
     }
@@ -66,7 +90,10 @@ export async function signInWithGoogle(): Promise<void> {
 /** Surface errors from a redirect sign-in that completed on page load. */
 export async function completeRedirect(): Promise<void> {
   const { auth } = getFirebase();
-  await getRedirectResult(auth);
+  const result = await getRedirectResult(auth);
+  if (rememberRedirect(false) && !result?.user && !auth.currentUser) {
+    throw Object.assign(new Error('Redirect sign-in did not complete.'), { code: 'foundy/redirect-incomplete' });
+  }
 }
 
 export async function signOutCloud(): Promise<void> {
@@ -81,6 +108,12 @@ export function authErrorMessage(e: unknown): string | null {
     case 'auth/cancelled-popup-request':
     case 'auth/user-cancelled':
       return null;
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the sign-in window. Allow pop-ups for this site, then press Sign in again.';
+    case 'auth/web-storage-unsupported':
+      return 'This browser is blocking the storage sign-in needs. Turn off private browsing or allow site data, then try again.';
+    case 'foundy/redirect-incomplete':
+      return 'Sign-in did not finish. Allow pop-ups for this site, or open it in your main browser, and try again.';
     case 'auth/network-request-failed':
       return 'No connection. Check your internet and try again — your flashcards are still available offline.';
     case 'auth/unauthorized-domain':
@@ -94,6 +127,7 @@ export function authErrorMessage(e: unknown): string | null {
     case 'auth/internal-error':
       return 'Sign-in failed. If you use a content blocker or strict privacy mode, allow this site and try again.';
     default:
+      if (code.startsWith('auth/')) return `Sign-in failed. Please try again. (${code})`;
       return e instanceof Error ? e.message : 'Sign-in failed. Please try again.';
   }
 }

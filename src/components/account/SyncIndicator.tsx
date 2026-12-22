@@ -20,7 +20,9 @@ export function describeSync(s: SyncStatus, online = typeof navigator === 'undef
     return {
       tone: 'warn',
       label: 'Offline',
-      detail: s.pending ? `${plural(s.pending, 'change')} saved on this device. They will sync when you are back online.` : 'Everything is saved on this device. Changes sync when you are back online.',
+      detail: s.initialLoad
+        ? 'Your library has not finished downloading. Connect to the internet to get the rest.'
+        : s.pending ? `${plural(s.pending, 'change')} saved on this device. They will sync when you are back online.` : 'Everything is saved on this device. Changes sync when you are back online.',
       icon: CloudOff,
     };
   if (s.phase === 'error') return { tone: 'error', label: 'Sync problem', detail: s.error ?? 'Sync failed. It will retry automatically.', icon: AlertCircle };
@@ -84,7 +86,7 @@ export function SyncStatusCard({ className }: { className?: string }) {
             }
           }}
         >
-          Sync now
+          {status.phase === 'error' ? 'Retry' : 'Sync now'}
         </Button>
       ) : cloudEnabled && authStatus !== 'signedIn' ? (
         <Button size="sm" variant="soft" loading={signingIn} onClick={signIn}>

@@ -186,8 +186,8 @@ function SharedDeckView({ deck, cards }: { deck: PublicDeck; cards: SharedCard[]
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <Badge tone={deck.visibility === 'public' ? 'accent' : 'neutral'}>
                 <span className="inline-flex items-center gap-1">
-                  {deck.visibility === 'public' ? <Users className="h-3 w-3" aria-hidden /> : <Link2 className="h-3 w-3" aria-hidden />}
-                  {deck.visibility === 'public' ? 'Public' : 'Unlisted'}
+                  {deck.visibility === 'public' ? <Users className="h-3 w-3" aria-hidden /> : deck.visibility === 'unlisted' ? <Link2 className="h-3 w-3" aria-hidden /> : <Lock className="h-3 w-3" aria-hidden />}
+                  {deck.visibility === 'public' ? 'Public' : deck.visibility === 'unlisted' ? 'Unlisted' : 'Private: only you can open this'}
                 </span>
               </Badge>
               {deck.tags.map((t) => (

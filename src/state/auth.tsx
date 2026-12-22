@@ -105,6 +105,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async () => {
     setError(null);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setError('You are offline. Connect to the internet to sign in — your flashcards still work without it.');
+      return;
+    }
     setSigningIn(true);
     try {
       const svc = await loadService();
