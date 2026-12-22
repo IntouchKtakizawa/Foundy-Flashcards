@@ -19,4 +19,6 @@ export interface ModeProps {
   deckIds: string[];
   sessionId: string | null;
   onComplete: (result: ModeResult) => void;
+  /** Reports how many cards have been answered so far (drives the session goal). */
+  onAnswered?: (count: number) => void;
 }

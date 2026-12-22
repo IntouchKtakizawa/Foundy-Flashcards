@@ -16,7 +16,7 @@ interface Outcome {
   submitted: string;
 }
 
-export function WrittenMode({ cards, sessionId, onComplete }: ModeProps) {
+export function WrittenMode({ cards, sessionId, onComplete, onAnswered }: ModeProps) {
   const { logReview } = useStudyWriter();
   const { prefs } = usePreferences();
   const [index, setIndex] = useState(0);
@@ -32,9 +32,6 @@ export function WrittenMode({ cards, sessionId, onComplete }: ModeProps) {
 
   useEffect(() => {
     shownAt.current = Date.now();
-    setInput('');
-    setOutcome(null);
-    setShowHint(false);
     inputRef.current?.focus();
   }, [index]);
 
@@ -42,7 +39,17 @@ export function WrittenMode({ cards, sessionId, onComplete }: ModeProps) {
     if (outcome) continueRef.current?.focus();
   }, [outcome]);
 
+  /** Save the checked answer once. Safe to call again for the same card. */
+  const record = () => {
+    if (!card || !outcome || results.current.has(card.id)) return;
+    results.current.set(card.id, outcome.correct);
+    onAnswered?.(results.current.size);
+    void logReview({ cardId: card.id, deckId: card.deckId, sessionId, mode: 'written', correct: outcome.correct, durationMs: Date.now() - shownAt.current });
+  };
+
   const finish = () => {
+    // Ending right after "Check" still counts that answer.
+    record();
     const entries = [...results.current.entries()];
     const correct = entries.filter(([, ok]) => ok).length;
     onComplete({ total: entries.length, correct, incorrect: entries.length - correct, missedCardIds: entries.filter(([, ok]) => !ok).map(([id]) => id) });
@@ -57,10 +64,13 @@ export function WrittenMode({ cards, sessionId, onComplete }: ModeProps) {
 
   const next = () => {
     if (!card || !outcome) return;
-    results.current.set(card.id, outcome.correct);
-    void logReview({ cardId: card.id, deckId: card.deckId, sessionId, mode: 'written', correct: outcome.correct, durationMs: Date.now() - shownAt.current });
-    if (index + 1 >= cards.length) finish();
-    else setIndex(index + 1);
+    if (index + 1 >= cards.length) return finish();
+    record();
+    // Reset in the same render as the new card, so the old result never shows over it.
+    setInput('');
+    setOutcome(null);
+    setShowHint(false);
+    setIndex(index + 1);
   };
 
   if (!card) return null;

@@ -3,12 +3,17 @@ import { Flag, Lightbulb } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge, Kbd } from '@/components/ui/misc';
 import { useStudyWriter } from './StudyPersistence';
-import { GRADES, GRADE_LABELS, previewIntervals } from '@/lib/srs/fsrs';
+import { GRADES, GRADE_LABELS, masteryLevel, previewIntervals } from '@/lib/srs/fsrs';
+import { describeReturn, groupReturns } from '@/lib/srs/present';
+import { db } from '@/db/database';
 import { cn, formatInterval } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
 import { useToast } from '@/state/toast';
 import type { Flashcard, Grade } from '@/types';
-import { CardFace, Explanation, FlipPanel, HintBox, ModeProgress, StickyActions } from './CardFace';
+import { CardFace, Explanation, HintBox, ModeProgress, StickyActions } from './CardFace';
+import { FlipCard } from './FlipCard';
+import { MasteryIndicator } from './Mastery';
+import { ScheduleExplainer } from './ScheduleExplainer';
 import { useStudyKeys } from './useStudyKeys';
 import type { ModeProps } from './types';
 
@@ -24,8 +29,8 @@ const GRADE_STYLE: Record<Grade, string> = {
   4: 'border-accent/40 text-accent hover:bg-accent-soft',
 };
 
-export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
-  const { applySrsReview, setCardFlag } = useStudyWriter();
+export function SrsMode({ cards, sessionId, onComplete, onAnswered }: ModeProps) {
+  const { applySrsReview, setCardFlag, persistent } = useStudyWriter();
   const { prefs } = usePreferences();
   const toast = useToast();
   const [queue, setQueue] = useState<Flashcard[]>(cards);
@@ -33,6 +38,9 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
   const [revealed, setRevealed] = useState(false);
   const [showHint, setShowHint] = useState(false);
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const [lastReturn, setLastReturn] = useState('');
+  const returns = useRef(new Map<string, number>());
   const [flags, setFlags] = useState<Record<string, boolean>>(() => Object.fromEntries(cards.map((c) => [c.id, !!c.flagged])));
   const firstGrade = useRef(new Map<string, Grade>());
   const lapsed = useRef(new Set<string>());
@@ -43,8 +51,6 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
 
   useEffect(() => {
     shownAt.current = Date.now();
-    setRevealed(false);
-    setShowHint(false);
   }, [pos]);
 
   const previews = useMemo(() => (card && revealed ? previewIntervals(card.srs, Date.now(), prefs.desiredRetention) : null), [card, revealed, prefs.desiredRetention]);
@@ -57,26 +63,48 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
       correct: grades.length - incorrect,
       incorrect,
       missedCardIds: [...lapsed.current],
+      details: returns.current.size ? <ReturnSummary dues={[...returns.current.values()]} /> : undefined,
     });
   };
 
+  const advance = (next: number) => {
+    // Reset in the same render as the card change, so the next answer is never shown.
+    setRevealed(false);
+    setShowHint(false);
+    setPos(next);
+  };
+
   const grade = async (g: Grade) => {
-    if (!card || !revealed || busy) return;
+    if (!card || !revealed || saving.current) return;
+    saving.current = true;
     setBusy(true);
     try {
-      const updated = await applySrsReview(card, g, { sessionId, durationMs: Date.now() - shownAt.current, retention: prefs.desiredRetention });
+      // Schedule from the stored card, not the copy loaded at session start:
+      // sync or another tab may have reviewed or deleted it since.
+      const current = persistent ? await db.cards.get(card.id) : card;
+      if (!current) {
+        toast.error('This card no longer exists', 'It was skipped.');
+        if (pos + 1 >= queue.length) finish();
+        else advance(pos + 1);
+        return;
+      }
+      const updated = await applySrsReview(current, g, { sessionId, durationMs: Date.now() - shownAt.current, retention: prefs.desiredRetention });
       if (!firstGrade.current.has(card.id)) firstGrade.current.set(card.id, g);
       if (g === 1) lapsed.current.add(card.id);
+      returns.current.set(card.id, updated.due);
+      onAnswered?.(firstGrade.current.size);
+      if (persistent) setLastReturn(`Graded ${GRADE_LABELS[g]}. That card returns ${describeReturn(updated.due)}.`);
       let next = queue;
       if (updated.due - Date.now() < REQUEUE_WINDOW_MS) {
         next = [...queue, updated];
         setQueue(next);
       }
       if (pos + 1 >= next.length) finish();
-      else setPos(pos + 1);
+      else advance(pos + 1);
     } catch (e) {
       toast.error('Could not save this review', e instanceof Error ? e.message : undefined);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -115,9 +143,10 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
         right={<span>{queue.length - pos} left in queue</span>}
       />
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Badge tone={card.srs.state === 0 ? 'accent' : card.srs.state === 2 ? 'success' : 'warning'}>{STATE_LABEL[card.srs.state]}</Badge>
-        {card.srs.lapses > 0 && <Badge tone="danger">{card.srs.lapses} lapse{card.srs.lapses === 1 ? '' : 's'}</Badge>}
+        <MasteryIndicator level={masteryLevel(card.srs)} />
+        {card.srs.lapses > 0 && <span className="text-xs text-muted">Forgotten {card.srs.lapses} time{card.srs.lapses === 1 ? '' : 's'}</span>}
         <div className="ml-auto flex gap-2">
           {card.hint && !showHint && (
             <Button variant="ghost" size="sm" icon={<Lightbulb className="h-4 w-4" />} onClick={() => setShowHint(true)}>
@@ -130,35 +159,53 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
         </div>
       </div>
 
-      <FlipPanel action={revealed ? 'Tap to show question' : 'Tap to show answer'} onFlip={() => setRevealed((value) => !value)}>
-        <CardFace label={revealed ? 'Answer' : 'Question'} text={revealed ? card.answer : card.question} image={revealed ? card.answerImage : card.questionImage}>
-          {revealed && <Explanation text={card.explanation} />}
-        </CardFace>
-      </FlipPanel>
+      <FlipCard
+        key={pos}
+        flipped={revealed}
+        onFlip={() => setRevealed((v) => !v)}
+        backText={card.answer}
+        front={<CardFace label="Question" text={card.question} image={card.questionImage} />}
+        back={
+          <CardFace label="Answer" text={card.answer} image={card.answerImage}>
+            <Explanation text={card.explanation} />
+          </CardFace>
+        }
+      />
       {showHint && card.hint && <HintBox text={card.hint} />}
 
-      {/* Grade buttons stick to the bottom of the screen on phones, in thumb reach. */}
-      {revealed && (
-        <StickyActions>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="How well did you remember?">
-            {GRADES.map((g) => (
-              <button
-                key={g}
-                type="button"
-                disabled={busy}
-                onClick={() => grade(g)}
-                className={cn('flex min-h-[56px] flex-col items-center justify-center rounded-xl border bg-surface px-3 py-2 transition-colors disabled:opacity-50 coarse:min-h-[60px]', GRADE_STYLE[g])}
-              >
-                <span className="text-sm font-semibold">{GRADE_LABELS[g]}</span>
-                <span className="text-xs text-muted">
-                  {previews ? formatInterval(previews[g].intervalMs) : ''}
-                  {prefs.keyboardShortcuts && <span className="ml-1.5 hidden sm:inline">· {g}</span>}
-                </span>
-              </button>
-            ))}
+      <p className="mt-2 min-h-4 text-center text-xs text-muted" role="status">
+        {lastReturn}
+      </p>
+
+      {/* Reveal and grade controls stay at the bottom of the screen, in thumb reach. */}
+      <StickyActions>
+        {revealed ? (
+          <div role="group" aria-label="How well did you remember?">
+            <p className="mb-2 text-center text-xs text-muted">Grade your recall. Each button shows roughly when this card returns.</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {GRADES.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => grade(g)}
+                  className={cn('flex min-h-[56px] flex-col items-center justify-center rounded-xl border bg-surface px-3 py-2 transition-colors disabled:opacity-50 coarse:min-h-[60px]', GRADE_STYLE[g])}
+                >
+                  <span className="text-sm font-semibold">{GRADE_LABELS[g]}</span>
+                  <span className="text-xs text-muted">
+                    {previews ? formatInterval(previews[g].intervalMs) : ''}
+                    {prefs.keyboardShortcuts && <span className="ml-1.5 hidden sm:inline">· {g}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
-        </StickyActions>
-      )}
+        ) : (
+          <Button size="lg" className="w-full" onClick={() => setRevealed(true)}>
+            Show answer
+          </Button>
+        )}
+      </StickyActions>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         {prefs.keyboardShortcuts ? (
@@ -175,6 +222,25 @@ export function SrsMode({ cards, sessionId, onComplete }: ModeProps) {
           End session
         </Button>
       </div>
+      <div className="mt-3">
+        <ScheduleExplainer />
+      </div>
+    </div>
+  );
+}
+
+function ReturnSummary({ dues }: { dues: number[] }) {
+  return (
+    <div>
+      <h2 className="mb-2 text-sm font-semibold">When these cards come back</h2>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {groupReturns(dues).map((g) => (
+          <div key={g.label} className="rounded-lg border border-border px-3 py-2">
+            <dt className="text-xs text-muted">{g.label}</dt>
+            <dd className="text-lg font-semibold tabular-nums">{g.count}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }

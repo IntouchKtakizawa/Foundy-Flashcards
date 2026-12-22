@@ -9,7 +9,7 @@ import { plural, shuffle } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
 import type { Flashcard, StudyMode } from '@/types';
 import { Button } from '@/components/ui/Button';
-import { Badge, EmptyState, Progress, Skeleton } from '@/components/ui/misc';
+import { Badge, EmptyState, Progress, Segmented, Skeleton } from '@/components/ui/misc';
 import { MODE_META } from '@/components/study/modeMeta';
 import { StudyWriterProvider, previewWriter } from '@/components/study/StudyPersistence';
 import { ClassicMode } from '@/components/study/ClassicMode';
@@ -67,6 +67,11 @@ export function SharedStudyPage() {
   const [attempt, setAttempt] = useState(0);
   const [run, setRun] = useState(0);
   const [result, setResult] = useState<ModeResult | null>(null);
+  // null = follow Settings.
+  const [shuffleChoice, setShuffleChoice] = useState<boolean | null>(null);
+  const shuffled = shuffleChoice ?? prefs.cardOrder === 'shuffled';
+  /** Set while retrying only the cards answered incorrectly. */
+  const [onlyIds, setOnlyIds] = useState<string[] | null>(null);
 
   useEffect(() => {
     if (!CLOUD_ENABLED || !ready) return;
@@ -90,10 +95,11 @@ export function SharedStudyPage() {
 
   const ordered = useMemo(() => {
     if (state.status !== 'ok') return [];
-    return prefs.cardOrder === 'shuffled' ? shuffle(state.cards) : state.cards;
+    const chosen = onlyIds ? state.cards.filter((c) => onlyIds.includes(c.id)) : state.cards;
+    return shuffled ? shuffle(chosen) : chosen;
     // A new run reshuffles.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, run]);
+  }, [state, run, shuffled, onlyIds]);
 
   if (!CLOUD_ENABLED) {
     return <EmptyState icon={<Lock className="h-5 w-5" />} title="Shared decks need the online version" description="This copy of Foundy Flashcards runs only on your device." />;
@@ -179,7 +185,13 @@ export function SharedStudyPage() {
           deck={state.deck}
           raw={state.raw}
           cards={state.cards}
+          onRetryMissed={() => {
+            setOnlyIds(result.missedCardIds);
+            setResult(null);
+            setRun((r) => r + 1);
+          }}
           onRestart={() => {
+            setOnlyIds(null);
             setResult(null);
             setRun((r) => r + 1);
           }}
@@ -190,14 +202,30 @@ export function SharedStudyPage() {
 
   const Mode = MODES[mode]!;
   return (
-    <div>
+    <div className="mx-auto max-w-3xl">
       {header}
+      {mode !== 'match' && mode !== 'exam' && (
+        <Segmented<'sequential' | 'shuffled'>
+          label="Card order"
+          className="mb-3"
+          value={shuffled ? 'shuffled' : 'sequential'}
+          onChange={(v) => {
+            setShuffleChoice(v === 'shuffled');
+            setRun((r) => r + 1);
+          }}
+          options={[
+            { value: 'sequential', label: 'Sequential' },
+            { value: 'shuffled', label: 'Shuffled' },
+          ]}
+        />
+      )}
       <p className="mb-4 flex items-start gap-2 rounded-lg bg-subtle px-3 py-2 text-xs text-muted">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
         You're studying a shared deck. Answers aren't saved — save a copy to track progress and use spaced repetition.
       </p>
       <StudyWriterProvider value={previewWriter}>
         <Mode
+          // Changing order restarts the run; nothing is saved in a preview.
           key={run}
           cards={ordered}
           pool={state.cards}
@@ -213,7 +241,7 @@ export function SharedStudyPage() {
   );
 }
 
-function PreviewResults({ result, deck, raw, cards, onRestart }: { result: ModeResult; deck: PublicDeck; raw: SharedCard[]; cards: Flashcard[]; onRestart: () => void }) {
+function PreviewResults({ result, deck, raw, cards, onRestart, onRetryMissed }: { result: ModeResult; deck: PublicDeck; raw: SharedCard[]; cards: Flashcard[]; onRestart: () => void; onRetryMissed: () => void }) {
   const navigate = useNavigate();
   const { save, saving } = useSaveCopy();
   const answered = result.correct + result.incorrect;
@@ -233,6 +261,11 @@ function PreviewResults({ result, deck, raw, cards, onRestart }: { result: ModeR
           <Button icon={<RotateCcw className="h-4 w-4" />} onClick={onRestart}>
             Study again
           </Button>
+          {missed.length > 0 && (
+            <Button variant="soft" onClick={onRetryMissed}>
+              Review incorrect ({missed.length})
+            </Button>
+          )}
           <Button
             variant="outline"
             icon={<Copy className="h-4 w-4" />}

@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, Clock, Flag, Layers, PartyPopper, SearchX } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Check, CheckCircle2, ChevronLeft, Clock, Flag, Layers, RefreshCw, SearchX, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge, EmptyState, Skeleton } from '@/components/ui/misc';
 import { db } from '@/db/database';
 import { finishSession, startSession } from '@/db/repo';
 import { parseStudyParams, studyHref, type StudyLinkOptions } from '@/lib/study/links';
-import { formatRelative, plural, shuffle } from '@/lib/utils';
+import { goalStatus, latestMissedIds, orderCards } from '@/lib/study/session';
+import { cn, formatRelative, plural, shuffle } from '@/lib/utils';
 import { usePreferences } from '@/state/preferences';
 import { useToast } from '@/state/toast';
-import type { CardOrder, Deck, Flashcard, StudyMode } from '@/types';
+import type { Deck, Flashcard, StudyMode } from '@/types';
 import { MODE_META } from '@/components/study/modeMeta';
 import { buildSrsQueue, buildStudyAheadQueue, countNewIntroducedToday, nextDueAt } from '@/components/study/srsQueue';
 import { ClassicMode } from '@/components/study/ClassicMode';
@@ -35,21 +36,15 @@ export function StudySessionPage() {
   const key = search.toString();
   const params = useMemo(() => parseStudyParams(new URLSearchParams(key)), [key]);
   const [nonce, setNonce] = useState(0);
-  return <SessionRunner key={`${key}:${nonce}`} params={params} onRestart={() => setNonce((n) => n + 1)} />;
-}
-
-function orderCards(cards: Flashcard[], order: CardOrder, deckOrder: string[]): Flashcard[] {
-  if (order === 'shuffled') return shuffle(cards);
-  if (order === 'difficult-first') {
-    return cards.slice().sort((a, b) => b.srs.lapses - a.srs.lapses || b.srs.difficulty - a.srs.difficulty || b.flagged - a.flagged);
-  }
-  const rank = new Map(deckOrder.map((id, i) => [id, i]));
-  return cards.slice().sort((a, b) => (rank.get(a.deckId) ?? 0) - (rank.get(b.deckId) ?? 0) || a.position - b.position);
+  // location.key: following a link to the same URL (e.g. "review incorrect" twice) starts afresh.
+  const location = useLocation();
+  return <SessionRunner key={`${key}:${location.key}:${nonce}`} params={params} onRestart={() => setNonce((n) => n + 1)} />;
 }
 
 type LoadState =
   | { status: 'loading' }
   | { status: 'missing' }
+  | { status: 'error' }
   | { status: 'ready'; decks: Deck[]; pool: Flashcard[]; cards: Flashcard[]; nextDue: number | null; newLimitReached: boolean };
 
 function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRestart: () => void }) {
@@ -62,6 +57,9 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
   const sessionStarted = useRef(false);
   const startedAt = useRef(Date.now());
   const { mode } = params;
+  const [answered, setAnswered] = useState(0);
+  const onAnswered = useCallback((n: number) => setAnswered(n), []);
+  const goal = params.goal ?? prefs.sessionGoal;
 
   useEffect(() => {
     if (!prefsReady) return;
@@ -80,7 +78,11 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
         selected = selected.filter((c) => wanted.has(c.id));
       }
       if (params.flaggedOnly) selected = selected.filter((c) => c.flagged);
-      selected = orderCards(selected, prefs.cardOrder, ids);
+      if (params.missedOnly) {
+        const missed = latestMissedIds(await db.reviews.where('deckId').anyOf(ids).toArray());
+        selected = selected.filter((c) => missed.has(c.id));
+      }
+      selected = orderCards(selected, params.order ?? prefs.cardOrder, ids);
 
       const now = Date.now();
       let nextDue: number | null = null;
@@ -94,13 +96,15 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
           newLimitReached = hasNew && newLimit === 0;
           nextDue = nextDueAt(selected, now);
           selected = buildSrsQueue(selected, now, newLimit);
+          // Asking for a shuffled session mixes the due queue; which cards are due is unchanged.
+          if (params.order === 'shuffled') selected = shuffle(selected);
         }
       }
       if (!cancelled) setState({ status: 'ready', decks: found, pool, cards: selected, nextDue, newLimitReached });
     })().catch((e) => {
       if (!cancelled) {
         toast.error('Could not load this study session', e instanceof Error ? e.message : undefined);
-        setState({ status: 'missing' });
+        setState({ status: 'error' });
       }
     });
     return () => {
@@ -119,7 +123,10 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
     startedAt.current = Date.now();
     startSession(deckIds, mode, cardCount)
       .then((s) => setSessionId(s.id))
-      .catch(() => toast.error('Could not start the session', 'Your answers will not be saved.'));
+      .catch(() => {
+        toast.error('Could not start the session');
+        setState({ status: 'error' });
+      });
   }, [state.status, cardCount, deckIds, mode, toast]);
 
   const complete = async (r: ModeResult) => {
@@ -136,6 +143,7 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
   };
 
   const meta = MODE_META[mode];
+  const goalInfo = goalStatus(answered, goal);
   const header = (
     <div className="mb-4 flex items-center justify-between gap-3 sm:mb-5">
       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -150,12 +158,23 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
           <p className="text-xs text-muted">
             {meta.label}
             {params.flaggedOnly && ' · marked cards'}
+            {params.missedOnly && ' · incorrect answers'}
             {params.cardIds?.length ? ' · selected cards' : ''}
             {studyAhead && ' · studying ahead'}
           </p>
         </div>
       </div>
-      {state.status === 'ready' && !result && cardCount > 0 && <Badge tone="accent" className="shrink-0">{plural(cardCount, 'card')}</Badge>}
+      {state.status === 'ready' && !result && cardCount > 0 && (
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <Badge tone="accent">{plural(cardCount, 'card')}</Badge>
+          {goalInfo && (
+            <span role="status" className={cn('inline-flex items-center gap-1 text-xs', goalInfo.reached ? 'font-medium text-success' : 'text-muted')}>
+              {goalInfo.reached && <Check className="h-3.5 w-3.5" aria-hidden />}
+              {goalInfo.label}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -184,13 +203,33 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
     );
   }
 
+  if (state.status === 'error') {
+    return (
+      <EmptyState
+        icon={<TriangleAlert className="h-5 w-5" />}
+        title="Couldn't load this session"
+        description="Your cards are safe. Try loading the session again."
+        action={
+          <>
+            <Button icon={<RefreshCw className="h-4 w-4" />} onClick={onRestart}>
+              Retry
+            </Button>
+            <Link to="/study" className="inline-flex h-10 items-center rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-subtle coarse:h-11">
+              Back to study
+            </Link>
+          </>
+        }
+      />
+    );
+  }
+
   if (result) {
-    return <SessionResults result={result.result} durationMs={result.durationMs} deckIds={deckIds} mode={mode} onRestart={onRestart} />;
+    return <SessionResults result={result.result} durationMs={result.durationMs} deckIds={deckIds} mode={mode} onRestart={onRestart} goal={goal} />;
   }
 
   if (cardCount === 0) {
     return (
-      <div>
+      <div className="mx-auto max-w-3xl">
         {header}
         <EmptySession state={state} mode={mode} params={params} onStudyAhead={() => setStudyAhead(true)} />
       </div>
@@ -208,9 +247,9 @@ function SessionRunner({ params, onRestart }: { params: StudyLinkOptions; onRest
 
   const Mode = MODE_COMPONENTS[mode];
   return (
-    <div>
+    <div className="mx-auto max-w-3xl">
       {header}
-      <Mode cards={state.cards} pool={state.pool} deckIds={deckIds} sessionId={sessionId} onComplete={complete} />
+      <Mode cards={state.cards} pool={state.pool} deckIds={deckIds} sessionId={sessionId} onComplete={complete} onAnswered={onAnswered} />
     </div>
   );
 }
@@ -251,6 +290,21 @@ function EmptySession({
     );
   }
 
+  if (params.missedOnly) {
+    return (
+      <EmptyState
+        icon={<CheckCircle2 className="h-5 w-5" />}
+        title={mode === 'srs' ? 'No incorrect cards are due' : 'No incorrect answers to review'}
+        description={mode === 'srs' ? 'You can still practise them as flashcards.' : 'Your latest answer for every card here was correct, or it has not been answered yet.'}
+        action={
+          <Link to={studyHref(mode === 'srs' ? { deckIds, mode: 'classic', missedOnly: true } : { deckIds, mode })} className={`${linkCls} bg-accent text-accent-fg hover:bg-accent-strong`}>
+            {mode === 'srs' ? 'Practise incorrect cards' : 'Study all cards'}
+          </Link>
+        }
+      />
+    );
+  }
+
   if (params.flaggedOnly) {
     return (
       <EmptyState
@@ -269,7 +323,7 @@ function EmptySession({
   if (mode === 'srs') {
     return (
       <EmptyState
-        icon={<PartyPopper className="h-5 w-5" />}
+        icon={<CheckCircle2 className="h-5 w-5" />}
         title="You're all caught up"
         description={
           <>

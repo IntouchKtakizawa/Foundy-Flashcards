@@ -19,7 +19,7 @@ interface Miss {
   correct: string;
 }
 
-export function ChoiceMode({ cards, pool, deckIds, sessionId, onComplete }: ModeProps) {
+export function ChoiceMode({ cards, pool, deckIds, sessionId, onComplete, onAnswered }: ModeProps) {
   const { logReview } = useStudyWriter();
   const { prefs } = usePreferences();
   const enoughAnswers = useMemo(() => distinctAnswerCount(pool) >= 2, [pool]);
@@ -41,7 +41,6 @@ export function ChoiceMode({ cards, pool, deckIds, sessionId, onComplete }: Mode
 
   useEffect(() => {
     shownAt.current = Date.now();
-    setChosen(null);
   }, [index]);
 
   useEffect(() => {
@@ -89,18 +88,23 @@ export function ChoiceMode({ cards, pool, deckIds, sessionId, onComplete }: Mode
   };
 
   const choose = (i: number) => {
-    if (!q || !card || chosen !== null) return;
+    if (!q || !card || chosen !== null || results.current.has(card.id)) return;
     const opt = q.options[i];
     if (!opt) return;
     setChosen(i);
     results.current.set(card.id, opt.correct);
+    onAnswered?.(results.current.size);
     if (!opt.correct) misses.current.push({ question: card.question, chosen: opt.text, correct: card.answer });
     void logReview({ cardId: card.id, deckId: card.deckId, sessionId, mode: 'choice', correct: opt.correct, durationMs: Date.now() - shownAt.current });
   };
 
   const next = () => {
     if (index + 1 >= questions.length) finish();
-    else setIndex(index + 1);
+    else {
+      // Cleared in the same render as the new question, so no old feedback flashes over it.
+      setChosen(null);
+      setIndex(index + 1);
+    }
   };
 
   useStudyKeys((e) => {
@@ -143,7 +147,7 @@ export function ChoiceMode({ cards, pool, deckIds, sessionId, onComplete }: Mode
         <CardFace label="Question" text={q.question} image={card.questionImage} />
       </div>
 
-      <div className="mt-4 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Answer options">
+      <div className="mt-4 grid gap-2 sm:grid-cols-2" role="group" aria-label="Answer options">
         {q.options.map((opt, i) => {
           const isChosen = chosen === i;
           const showCorrect = answered && opt.correct;
@@ -152,12 +156,11 @@ export function ChoiceMode({ cards, pool, deckIds, sessionId, onComplete }: Mode
             <button
               key={`${q.cardId}-${i}`}
               type="button"
-              role="radio"
-              aria-checked={isChosen}
+              aria-pressed={isChosen}
               disabled={answered}
               onClick={() => choose(i)}
               className={cn(
-                'flex min-h-[56px] items-start gap-3 rounded-xl border bg-surface p-3.5 text-left text-sm transition-colors disabled:cursor-default',
+                'flex min-h-[56px] items-start gap-3 rounded-xl border bg-surface [overflow-wrap:anywhere] p-3.5 text-left text-sm transition-colors disabled:cursor-default',
                 !answered && 'border-border hover:border-accent/50 hover:bg-accent-soft/40',
                 answered && !showCorrect && !showWrong && 'border-border opacity-60',
                 showCorrect && 'border-success bg-success/10',
@@ -182,7 +185,7 @@ export function ChoiceMode({ cards, pool, deckIds, sessionId, onComplete }: Mode
           <div className="flex flex-col gap-3">
             <p className={cn('flex items-center gap-2 text-sm font-semibold', wasCorrect ? 'text-success' : 'text-danger')}>
               {wasCorrect ? <CheckCircle2 className="h-5 w-5" aria-hidden /> : <XCircle className="h-5 w-5" aria-hidden />}
-              {wasCorrect ? 'Correct!' : 'Not quite.'}
+              {wasCorrect ? 'Correct' : 'Not quite'}
             </p>
             {card.explanation && <Explanation text={card.explanation} />}
           </div>

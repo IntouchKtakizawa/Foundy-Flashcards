@@ -15,7 +15,7 @@ export function useStudyKeys(handler: (e: KeyboardEvent) => void, enabled = true
   useEffect(() => {
     if (!enabled || !prefs.keyboardShortcuts) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTypingTarget(e.target)) return;
       if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLElement && e.target.closest('button, a, [role="button"], [role="radio"]')) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
