@@ -346,7 +346,7 @@ export function ImportPage() {
         <p className="mb-4 flex flex-wrap gap-x-3 gap-y-1 text-sm" aria-live="polite">
           <span className="font-medium">{plural(stats.total, 'card')} found</span>
           <span className="text-success">{stats.valid} ready</span>
-          {stats.invalid > 0 && <span className="text-danger">{stats.invalid} need fixing</span>}
+          {stats.invalid > 0 && <span className="text-danger">{stats.invalid} {stats.invalid === 1 ? 'needs' : 'need'} fixing</span>}
           {stats.duplicates > 0 && <span className="text-warning">{plural(stats.duplicates, 'duplicate')}</span>}
           {warningCount > 0 && <span className="text-muted">{plural(warningCount, 'warning')}</span>}
         </p>
