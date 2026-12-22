@@ -11,6 +11,7 @@ import {
   difficultCards,
   masteryDistribution,
   monthlyActivity,
+  reviewRecall,
   summariseCards,
   totalStudyTime,
   upcomingWorkload,
@@ -18,10 +19,11 @@ import {
 } from '@/lib/analytics/stats';
 import { MASTERY_LABELS, type MasteryLevel } from '@/lib/srs/fsrs';
 import { stripMarkdown } from '@/lib/markdown/render';
-import { cn, formatDuration, plural } from '@/lib/utils';
+import { cn, DAY_MS, formatDuration, plural, startOfDay } from '@/lib/utils';
 import { EmptyState, PageHeader, Progress, SectionTitle, Segmented, Skeleton, Stat } from '@/components/ui/misc';
 import { DeckGlyph } from '@/components/deck/deckVisuals';
 import { tooltipStyle, useChartColors } from '@/components/charts/useChartColors';
+import { ReviewCalendar } from '@/components/charts/ReviewCalendar';
 
 type Range = 'daily' | 'weekly' | 'monthly';
 
@@ -48,6 +50,8 @@ export function StatisticsPage() {
       .map((d) => ({ deck: d, summary: summariseCards(byDeck.get(d.id) ?? [], now), acc: accuracy(reviewsByDeck.get(d.id) ?? []), reviews: (reviewsByDeck.get(d.id) ?? []).length }))
       .filter((x) => x.summary.total > 0)
       .sort((a, b) => b.reviews - a.reviews);
+    const activeIds = new Set(decks.filter((d) => !d.archived).map((d) => d.id));
+    const activeCards = cards.filter((c) => activeIds.has(c.deckId));
     const deckName = new Map(decks.map((d) => [d.id, d.name]));
     return {
       activity,
@@ -56,7 +60,10 @@ export function StatisticsPage() {
       totalTime: totalStudyTime(sessions),
       totalReviews: reviews.length,
       mastery: masteryDistribution(cards),
-      workload: upcomingWorkload(cards, 14, now),
+      workload: upcomingWorkload(activeCards, 14, now),
+      activeCards,
+      reviews,
+      recall: reviewRecall(reviews, startOfDay(now - 30 * DAY_MS)),
       difficult: difficultCards(cards, reviews, 8).map((d) => ({ ...d, deckName: deckName.get(d.card.deckId) ?? 'Deck' })),
       deckPerf,
       heatmap: calendarHeatmap(reviews, 26, now),
@@ -97,12 +104,31 @@ export function StatisticsPage() {
     <div className="space-y-6">
       <PageHeader title="Progress" description="How your studying is going. Every number comes from your own history on this device." />
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Current streak" value={plural(data.streak.current, 'day')} icon={<Flame className="h-4 w-4" />} hint={`Longest: ${plural(data.streak.longest, 'day')}`} />
-        <Stat label="Total study time" value={formatDuration(data.totalTime)} icon={<Clock className="h-4 w-4" />} hint={`${data.totalReviews.toLocaleString()} answers recorded`} />
-        <Stat label="Overall accuracy" value={data.acc === null ? '—' : `${data.acc}%`} icon={<Target className="h-4 w-4" />} hint="Correct ÷ all answers" />
+        <Stat label="Total study time" value={formatDuration(data.totalTime)} icon={<Clock className="h-4 w-4" />} hint="Completed sessions only" />
+        <Stat label="Overall accuracy" value={data.acc === null ? '—' : `${data.acc}%`} icon={<Target className="h-4 w-4" />} hint={`Correct ÷ ${plural(data.totalReviews, 'answer')}`} />
         <Stat label="Mastered cards" value={`${totalCards ? Math.round((data.mastery.mastered / totalCards) * 100) : 0}%`} icon={<Trophy className="h-4 w-4" />} hint={`${data.mastery.mastered} of ${totalCards}`} />
       </div>
+
+      <section className="panel px-2 py-5 sm:p-5" aria-labelledby="review-cal-h">
+        <h2 id="review-cal-h" className="mb-3 px-3 text-sm font-semibold sm:px-0">
+          Review calendar
+        </h2>
+        <ReviewCalendar reviews={data.reviews} cards={data.activeCards} />
+      </section>
+
+      <section className="panel p-5" aria-labelledby="recall-h">
+        <h2 id="recall-h" className="text-sm font-semibold">
+          Recall on scheduled reviews, last 30 days
+        </h2>
+        <p className="mt-2 text-2xl font-semibold tabular-nums">{data.recall.pct === null ? '—' : `${data.recall.pct}%`}</p>
+        <p className="mt-1 text-xs text-muted">
+          {data.recall.total
+            ? `Remembered (not “Again”) across ${plural(data.recall.total, 'spaced-repetition review')} of cards already in review. A small number of reviews can swing this a lot.`
+            : 'Appears once spaced repetition brings back cards you have already learned.'}
+        </p>
+      </section>
 
       <section className="panel p-5" aria-labelledby="activity-h">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -140,7 +166,7 @@ export function StatisticsPage() {
             <p className="mb-2 text-xs font-medium text-muted">Accuracy trend</p>
             <div className="h-56" role="img" aria-label="Line chart of accuracy over time">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={data.activity} margin={{ top: 4, right: 8, bottom: 0, left: -24 }}>
+                <LineChart data={data.activity} margin={{ top: 4, right: 8, bottom: 0, left: -12 }}>
                   <CartesianGrid vertical={false} stroke={colors.border} strokeDasharray="3 3" />
                   <XAxis dataKey="label" {...axis} interval="preserveStartEnd" minTickGap={16} />
                   <YAxis domain={[0, 100]} unit="%" {...axis} />
@@ -204,24 +230,22 @@ export function StatisticsPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <p className="mt-2 text-xs text-muted">Overdue reviews are counted in today. New cards aren’t included until you first study them.</p>
+          <p className="mt-2 text-xs text-muted">Overdue reviews are counted in today. New cards aren’t included until you first study them, and archived decks are left out.</p>
         </section>
       </div>
 
       <section className="panel p-5" aria-labelledby="cal-h">
         <SectionTitle>
-          <span id="cal-h">Revision calendar</span>
+          <span id="cal-h">Last 26 weeks</span>
         </SectionTitle>
         <div className="overflow-x-auto pb-1">
-          <div className="flex gap-[3px]" role="grid" aria-label="Reviews per day over the last 26 weeks">
+          <div className="flex gap-[3px]" role="img" aria-label="Heatmap of answers per day over the last 26 weeks. The review calendar above lists each day.">
             {data.heatmap.columns.map((col, ci) => (
-              <div key={ci} className="flex flex-col gap-[3px]" role="row">
+              <div key={ci} className="flex flex-col gap-[3px]" aria-hidden>
                 {col.map((day) => (
                   <div
                     key={day.key}
-                    role="gridcell"
                     title={`${new Date(day.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}: ${plural(day.reviews, 'review')}`}
-                    aria-label={`${new Date(day.date).toDateString()}: ${plural(day.reviews, 'review')}`}
                     className="h-3 w-3 rounded-[3px]"
                     style={{ background: heatColors[day.level], outline: day.level === 0 ? `1px solid ${colors.border}` : undefined, outlineOffset: -1 }}
                   />
@@ -299,7 +323,7 @@ export function StatisticsPage() {
         <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2">
           {[
             ['Accuracy', 'Correct answers divided by all answers you have given, across every study mode. In spaced repetition, “Again” counts as incorrect; Hard, Good and Easy count as correct. Self-assessed classic cards and manual overrides in written mode are included as you marked them.'],
-            ['Mastery', 'Based on the FSRS memory model. A card is Mastered once its memory stability reaches 21 days (you are predicted to remember it for three weeks or more), Familiar between 7 and 21 days, Learning below 7 days or while in learning steps, and New until first studied with spaced repetition.'],
+            ['Mastery', 'Based on the FSRS memory model. A card is Mastered once the model’s estimated memory stability reaches 21 days (an estimate, not a guarantee you will remember it), Familiar between 7 and 21 days, Learning below 7 days or while in learning steps, and New until first studied with spaced repetition.'],
             ['Revision progress', 'The share of a deck’s cards that have been studied at least once with spaced repetition.'],
             ['Streak & study time', 'A streak counts consecutive calendar days (in your time zone) with at least one answer. Study time is the total length of completed sessions.'],
           ].map(([t, d]) => (

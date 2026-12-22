@@ -1,5 +1,6 @@
 import { ExternalLink, Heart, Lock, Sparkles, WifiOff } from 'lucide-react';
 import { APP_NAME, APP_TAGLINE, APP_VERSION, DEVELOPER, DEVFOUNDY_URL, SOURCE_URL } from '@/config';
+import { CLOUD_ENABLED } from '@/cloud/config';
 import { LogoMark } from '@/components/layout/Logo';
 
 const DEPENDENCIES: Array<[string, string, string]> = [
@@ -74,12 +75,16 @@ export function AboutPage() {
         <h2 id="privacy-h" className="flex items-center gap-2 text-base font-semibold">
           <Lock className="h-4 w-4 text-accent" aria-hidden /> Privacy
         </h2>
-        <ul className="mt-3 space-y-2 text-sm text-muted">
-          <li>• Everything you create is stored only in this browser (IndexedDB). There is no account and no server.</li>
-          <li>• Imported documents are processed locally and are never uploaded.</li>
-          <li>• No analytics, tracking, advertising or third-party requests — even fonts are bundled with the app.</li>
-          <li>• Imported content is treated as untrusted: Markdown is sanitised and nothing in your files is executed.</li>
-          <li>• Because data is local, clearing your browser’s site data deletes it. Use Settings → Export complete backup regularly.</li>
+        <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-muted">
+          {CLOUD_ENABLED ? (
+            <li>Without signing in, what you create stays in this browser (IndexedDB). If you sign in with Google, your decks, study history and settings sync to your account through Firebase, and decks you share are visible to the people you share them with.</li>
+          ) : (
+            <li>Everything you create is stored only in this browser (IndexedDB). There is no account and no server.</li>
+          )}
+          <li>Imported documents are processed on your device; the original files are not uploaded.</li>
+          <li>No analytics, tracking or advertising. Fonts are bundled with the app.</li>
+          <li>Imported content is treated as untrusted: Markdown is sanitised and nothing in your files is executed.</li>
+          <li>Clearing your browser’s site data removes everything stored on this device. Use Settings → Download backup regularly.</li>
         </ul>
       </section>
 
