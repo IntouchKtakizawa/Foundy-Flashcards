@@ -86,6 +86,11 @@ export interface RemoteStore {
   push(collection: CollectionName, records: RemoteRecord[]): Promise<PushResult>;
   pull(collection: CollectionName, cursor: number): Promise<PullResult>;
   fetch(collection: CollectionName, ids: string[]): Promise<RemoteRecord[]>;
+  /**
+   * True for a value this cloud cannot hold (it uploads as null). Such a null
+   * coming back must not erase the copy on the device that has it.
+   */
+  keepsLocalOnly?(value: unknown): boolean;
   /** Optional realtime updates. Returns an unsubscribe function. */
   subscribe?(collection: CollectionName, cursor: number, onChange: (result: PullResult) => void, onError: (e: unknown) => void): () => void;
 }

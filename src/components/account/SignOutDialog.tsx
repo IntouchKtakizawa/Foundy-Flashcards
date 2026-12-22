@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Download, LogOut } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { MAX_INLINE_IMAGE_CHARS, STORAGE_ENABLED } from '@/cloud/config';
+import { db } from '@/db/database';
+import { pendingChanges } from '@/sync/pending';
 import { useAuth } from '@/state/auth';
 import { useSync } from '@/state/sync';
 import { useToast } from '@/state/toast';
@@ -30,8 +34,19 @@ export function SignOutDialog({ open, onClose }: { open: boolean; onClose: () =>
       .finally(() => setFlushing(false));
   }, [open, active, syncNow]);
 
-  const pending = status.pending;
-  const risky = pending > 0 && !keep;
+  // Counted from the database: the engine's figure reads 0 if it never started.
+  const unsynced = useLiveQuery(
+    async () => {
+      if (!open) return undefined; // not counted yet, so opening never flashes a stale answer
+      if (!db.syncEnabled) return { changes: 0, localImages: 0 };
+      return pendingChanges(db, STORAGE_ENABLED ? null : MAX_INLINE_IMAGE_CHARS).catch(() => null);
+    },
+    [open],
+  );
+  const counting = unsynced === undefined;
+  const pending = unsynced?.changes ?? 0;
+  const localImages = unsynced?.localImages ?? 0;
+  const risky = (unsynced === null || pending > 0 || localImages > 0) && !keep;
 
   const doSignOut = async () => {
     setBusy(true);
@@ -58,23 +73,29 @@ export function SignOutDialog({ open, onClose }: { open: boolean; onClose: () =>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant={risky ? 'danger' : 'primary'} icon={<LogOut className="h-4 w-4" />} loading={busy} disabled={flushing} onClick={doSignOut}>
-            {risky ? `Sign out and discard ${plural(pending, 'change')}` : 'Sign out'}
+          <Button variant={risky ? 'danger' : 'primary'} icon={<LogOut className="h-4 w-4" />} loading={busy} disabled={flushing || counting} onClick={doSignOut}>
+            {!risky ? 'Sign out' : pending > 0 ? `Sign out and discard ${plural(pending, 'change')}` : 'Sign out and remove anyway'}
           </Button>
         </>
       }
     >
       <div className="space-y-4 text-sm">
-        {flushing ? (
-          <p className="text-muted">Saving your latest changes to the cloud…</p>
-        ) : pending > 0 ? (
-          <div className="flex gap-2 rounded-lg bg-warning/10 p-3 text-warning">
+        {flushing || counting ? (
+          <p className="text-muted" role="status">
+            Saving your latest changes to the cloud…
+          </p>
+        ) : unsynced === null || pending > 0 || localImages > 0 ? (
+          <div className="flex gap-2 rounded-lg bg-warning/10 p-3 text-warning" role="alert">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <div className="space-y-2">
-              <p>
-                {plural(pending, 'change')} {pending === 1 ? 'has' : 'have'} not reached the cloud yet
-                {status.phase === 'offline' ? ' because you are offline' : ''}.
-              </p>
+              {unsynced === null && <p>Could not check whether everything has reached the cloud.</p>}
+              {pending > 0 && (
+                <p>
+                  {plural(pending, 'change')} {pending === 1 ? 'has' : 'have'} not reached the cloud yet
+                  {status.phase === 'offline' ? ' because you are offline' : ''}.
+                </p>
+              )}
+              {localImages > 0 && <p>{plural(localImages, 'card')} {localImages === 1 ? 'has a large image that exists' : 'have large images that exist'} only on this device.</p>}
               <Button size="sm" variant="outline" icon={<Download className="h-4 w-4" />} onClick={() => exportFullBackup().catch((e) => toast.error('Backup failed', (e as Error).message))}>
                 Download a backup first
               </Button>
@@ -88,7 +109,7 @@ export function SignOutDialog({ open, onClose }: { open: boolean; onClose: () =>
           onChange={setKeep}
           label="Keep my flashcards on this device (only on a personal device). Unsynced changes will upload next time you sign in."
         />
-        {!keep && <p className="text-xs text-muted">Your account’s decks and progress will be removed from this browser so the next person using it can’t see them. The signed-out library on this device is not affected.</p>}
+        {!keep && <p className="text-xs text-muted">Your account’s decks and progress, including Recently deleted items and restore points, will be removed from this browser so the next person using it can’t see them. The signed-out library on this device is not affected.</p>}
       </div>
     </Dialog>
   );

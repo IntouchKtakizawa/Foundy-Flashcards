@@ -310,9 +310,10 @@ export class SyncEngine {
           if (!local && !remote.deleted) {
             const tomb = await this.db.tombstones.get([tableName, remote.id]);
             if (tomb && tomb.deletedAt >= remote.lm) continue;
-            if (tomb) await this.db.tombstones.delete([tableName, remote.id]);
+            // Only the record itself can revive it: a review made elsewhere must not cancel the delete.
+            if (tomb && collection !== 'progress') await this.db.tombstones.delete([tableName, remote.id]);
           }
-          const decision: Decision = collection === 'progress' ? decideProgress(local, remote) : decideMain(tableName, local, remote);
+          const decision: Decision = collection === 'progress' ? decideProgress(local, remote) : decideMain(tableName, local, remote, (v) => !!this.remote.keepsLocalOnly?.(v));
           await this.execute(tableName, collection, remote, local, decision);
         }
       });

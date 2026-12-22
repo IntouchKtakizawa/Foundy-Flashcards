@@ -89,6 +89,3 @@ export class ImageStore {
     }
   }
 }
-
-/** Largest inline image kept in a Firestore document when Storage is not configured. */
-export const MAX_INLINE_IMAGE_CHARS = 300_000;
