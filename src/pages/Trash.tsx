@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, Layers, RotateCcw, Trash2 } from 'lucide-react';
-import { discardTrash, listTrash, pruneTrash, restoreTrash, TRASH_DAYS, TRASH_LIMIT, type TrashEntry } from '@/db/trash';
+import { discardTrash, listTrash, pruneTrash, restoreTrash, TRASH_DAYS, type TrashEntry } from '@/db/trash';
 import { useToast } from '@/state/toast';
 import { stripMarkdown } from '@/lib/markdown/render';
 import { formatRelative, plural } from '@/lib/utils';
@@ -54,7 +54,7 @@ export function TrashPage() {
       <Link to="/decks" className="-ml-2 mb-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:text-fg coarse:min-h-11">
         <ArrowLeft className="h-4 w-4" aria-hidden /> My decks
       </Link>
-      <PageHeader title="Recently deleted" description={`Kept on this device only, for ${TRASH_DAYS} days and at most ${TRASH_LIMIT} items. Older items are removed for good.`} />
+      <PageHeader title="Recently deleted" description={`Kept on this device only, for ${TRASH_DAYS} days. Older items are removed for good.`} />
 
       {entries === undefined ? (
         <div className="space-y-3" aria-busy="true" aria-label="Loading deleted items">

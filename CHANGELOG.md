@@ -7,7 +7,7 @@ All notable changes to Foundy Flashcards are documented here. The format follows
 No database version, index, Firestore rule or document-shape changes. Existing decks, cards, progress and settings are read as they are; upgrade and rollback were checked against synthetic data.
 
 ### Added
-- Recently deleted: deleted decks and cards can be restored for 30 days on the device that deleted them (up to 50 entries), with an Undo on deletion.
+- Recently deleted: deleted decks and cards can be restored for 30 days on the device that deleted them, with an Undo on deletion.
 - Study: order choice (sequential, shuffled, hardest first), optional session goal, review of incorrect answers, and an explanation of how review dates are chosen.
 - Review calendar (past answers and scheduled reviews) and optional study reminders that work only while the app is open.
 - Library: bulk card editing, local drafts in the card editor.

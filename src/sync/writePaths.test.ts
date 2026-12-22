@@ -12,6 +12,7 @@ import {
   duplicateDeck,
   logReview,
   mergeDecks,
+  mergeDecksWithUndo,
   moveCardsToDeck,
   reorderCards,
   resetStudyStatistics,
@@ -113,6 +114,16 @@ describe('account workspace change capture', () => {
     await mergeDecks(b.id, [a.id]);
     await settle();
     expect((await db().cards.get(c2.id))!._dirty! & DIRTY_MAIN).toBe(DIRTY_MAIN);
+    expect(await db().tombstones.get(['decks', a.id])).toBeTruthy();
+  });
+
+  it('records the deck deletion when a merge runs inside another transaction', async () => {
+    const a = await createDeck({ name: 'A' });
+    const b = await createDeck({ name: 'B' });
+    await createCard(a.id, { question: 'q', answer: 'a' });
+    await markAllClean();
+    await mergeDecksWithUndo(b.id, [a.id]);
+    await settle();
     expect(await db().tombstones.get(['decks', a.id])).toBeTruthy();
   });
 

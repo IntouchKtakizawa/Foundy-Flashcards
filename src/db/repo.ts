@@ -224,7 +224,11 @@ export async function deleteCards(ids: string[]): Promise<string | null> {
       const label = cards.length === 1 ? cards[0].question.slice(0, 80) : `${cards.length} cards`;
       trashId = await addToTrash({ kind: 'cards', label, decks: [], cards, reviews });
       // A shared deck must show that it changed since it was last published.
-      for (const deckId of new Set(cards.map((c) => c.deckId))) await db.decks.update(deckId, { updatedAt: Date.now() });
+      // Only for published decks: decks sync as whole records, so a needless bump
+      // could overwrite a newer rename made on another device.
+      for (const deck of await db.decks.bulkGet([...new Set(cards.map((c) => c.deckId))])) {
+        if (deck?.share) await db.decks.update(deck.id, { updatedAt: Date.now() });
+      }
     }
     await db.cards.bulkDelete(ids);
     await db.reviews.where('cardId').anyOf(ids).delete();

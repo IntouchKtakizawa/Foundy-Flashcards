@@ -46,7 +46,10 @@ export function SignOutDialog({ open, onClose }: { open: boolean; onClose: () =>
   const counting = unsynced === undefined;
   const pending = unsynced?.changes ?? 0;
   const localImages = unsynced?.localImages ?? 0;
-  const risky = (unsynced === null || pending > 0 || localImages > 0) && !keep;
+  // Editor drafts are removed with the account copy, so they count as unsaved work.
+  const drafts = open ? Object.keys(localStorage).filter((k) => k.startsWith(`foundy:draft:${db.name}:`)).length : 0;
+  const unsaved = unsynced === null || pending > 0 || localImages > 0 || drafts > 0;
+  const risky = unsaved && !keep;
 
   const doSignOut = async () => {
     setBusy(true);
@@ -84,7 +87,7 @@ export function SignOutDialog({ open, onClose }: { open: boolean; onClose: () =>
           <p className="text-muted" role="status">
             Saving your latest changes to the cloud…
           </p>
-        ) : unsynced === null || pending > 0 || localImages > 0 ? (
+        ) : unsaved ? (
           <div className="flex gap-2 rounded-lg bg-warning/10 p-3 text-warning" role="alert">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <div className="space-y-2">
@@ -95,6 +98,7 @@ export function SignOutDialog({ open, onClose }: { open: boolean; onClose: () =>
                   {status.phase === 'offline' ? ' because you are offline' : ''}.
                 </p>
               )}
+              {drafts > 0 && <p>{plural(drafts, 'unsaved card draft')} will be discarded.</p>}
               {localImages > 0 && <p>{plural(localImages, 'card')} {localImages === 1 ? 'has a large image that exists' : 'have large images that exist'} only on this device.</p>}
               <Button size="sm" variant="outline" icon={<Download className="h-4 w-4" />} onClick={() => exportFullBackup().catch((e) => toast.error('Backup failed', (e as Error).message))}>
                 Download a backup first

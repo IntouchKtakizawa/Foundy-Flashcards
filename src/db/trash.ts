@@ -12,7 +12,6 @@ import type { Deck, Flashcard, ReviewLog } from '@/types';
 
 const PREFIX = 'trash:';
 export const TRASH_DAYS = 30;
-export const TRASH_LIMIT = 50;
 
 export interface TrashEntry {
   id: string;
@@ -45,7 +44,7 @@ export async function listTrash(): Promise<TrashEntry[]> {
 /** Drop entries past the retention window. Runs when the list is opened. */
 export async function pruneTrash(now = Date.now()): Promise<void> {
   const all = await listTrash();
-  const expired = all.filter((e, i) => i >= TRASH_LIMIT || now - e.deletedAt > TRASH_DAYS * 86_400_000);
+  const expired = all.filter((e) => now - e.deletedAt > TRASH_DAYS * 86_400_000);
   await db.meta.bulkDelete(expired.map((e) => PREFIX + e.id));
 }
 

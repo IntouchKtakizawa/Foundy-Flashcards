@@ -151,7 +151,18 @@ function emit(db: Dexie) {
 }
 
 const notifiedTxs = new WeakSet<object>();
-function notifyAfterCommit(db: Dexie, trans: Transaction) {
+/**
+ * A nested Dexie transaction "completes" while its parent is still open and
+ * without access to other tables, so wait for the outermost one.
+ */
+function rootTx(trans: Transaction): Transaction {
+  let t = trans as Transaction & { parent?: Transaction };
+  while (t.parent) t = t.parent as typeof t;
+  return t;
+}
+
+function notifyAfterCommit(db: Dexie, inner: Transaction) {
+  const trans = rootTx(inner);
   if (notifiedTxs.has(trans)) return;
   notifiedTxs.add(trans);
   trans.on('complete', () => emit(db));
@@ -162,7 +173,8 @@ function notifyAfterCommit(db: Dexie, trans: Transaction) {
 /** Deletes recorded per transaction; written only if that transaction commits. */
 const txTombstones = new WeakMap<object, Tombstone[]>();
 
-function queueTombstone(db: Dexie, trans: Transaction, t: Tombstone) {
+function queueTombstone(db: Dexie, inner: Transaction, t: Tombstone) {
+  const trans = rootTx(inner);
   const existing = txTombstones.get(trans);
   if (existing) {
     existing.push(t);

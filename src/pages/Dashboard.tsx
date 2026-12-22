@@ -352,7 +352,7 @@ export function DashboardPage() {
             </SectionTitle>
             <DayBars label="Answers recorded over the past 7 days" unit="answers" highlight={6} data={data.week.map((d) => ({ key: d.key, label: d.label, value: d.reviews }))} />
             <p className="mt-3 text-xs text-muted">
-              {data.totalCards.toLocaleString()} cards in {plural(data.totalDecks, 'deck')} · {data.acc === null ? 'no answers yet' : `${data.acc}% correct`}
+              {data.totalCards.toLocaleString()} cards in {plural(data.totalDecks, 'deck')} · {data.acc === null ? 'no answers yet' : `${data.acc}% correct all time`}
             </p>
           </section>
         </div>

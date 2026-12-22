@@ -44,7 +44,8 @@ function Editor({ deckId, cardId }: { deckId: string; cardId?: string }) {
   const toast = useToast();
   const navigate = useNavigate();
   const carriedTags = (useLocation().state as { tags?: string } | null)?.tags ?? '';
-  const [key] = useState(() => draftKey(workspaceKey(), deckId, cardId));
+  const [workspace] = useState(() => workspaceKey());
+  const [key] = useState(() => draftKey(workspace, deckId, cardId));
 
   const [doc, setDoc] = useState<Doc | null>(null);
   const docRef = useRef<Doc | null>(null);
@@ -103,6 +104,9 @@ function Editor({ deckId, cardId }: { deckId: string; cardId?: string }) {
     const run = async () => {
       const d = docRef.current;
       if (!d || !cardId || deleted.current) return 'missing' as const;
+      // The account changed under the editor: never write into the other library.
+      // The draft stays and is offered again in the original one.
+      if (workspaceKey() !== workspace) return 'failed' as const;
       if (pendingRef.current || conflictRef.current) return 'conflict' as const;
       if (!isValid(d.form)) return 'invalid' as const;
       const changed = changedFields(d.base, d.form);
