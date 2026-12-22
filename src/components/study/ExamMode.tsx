@@ -96,7 +96,7 @@ function ExamSetup({ cards, pool, onStart }: { cards: Flashcard[]; pool: Flashca
   );
 }
 
-function ExamRunner({ cards, pool, sessionId, onComplete, config }: ModeProps & { config: ExamConfig }) {
+function ExamRunner({ cards, pool, sessionId, onComplete, onAnswered, config }: ModeProps & { config: ExamConfig }) {
   const { logReview } = useStudyWriter();
   const { prefs } = usePreferences();
   const questions = useMemo<ExamQuestion[]>(() => {
@@ -199,9 +199,11 @@ function ExamRunner({ cards, pool, sessionId, onComplete, config }: ModeProps & 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answers]);
 
+  const answeredCount = Object.values(answers).filter((a) => a.trim()).length;
+  useEffect(() => onAnswered?.(answeredCount), [answeredCount, onAnswered]);
+
   const q = questions[index];
   if (!q) return null;
-  const answeredCount = Object.values(answers).filter((a) => a.trim()).length;
   const remaining = endsAt.current ? Math.max(0, endsAt.current - now) : null;
   const setAnswer = (v: string) => setAnswers((a) => ({ ...a, [index]: v }));
 
@@ -257,15 +259,14 @@ function ExamRunner({ cards, pool, sessionId, onComplete, config }: ModeProps & 
 
       <div className="mt-4">
         {q.type === 'choice' && q.choice ? (
-          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Answer options">
+          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Answer options">
             {q.choice.options.map((o, i) => {
               const checked = answers[index] === o.text;
               return (
                 <button
                   key={i}
                   type="button"
-                  role="radio"
-                  aria-checked={checked}
+                  aria-pressed={checked}
                   onClick={() => setAnswer(o.text)}
                   className={cn(
                     'flex min-h-[56px] items-start gap-3 rounded-xl border bg-surface p-3.5 text-left text-sm transition-colors',

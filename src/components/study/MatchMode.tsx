@@ -45,7 +45,7 @@ export function MatchMode(props: ModeProps) {
 
 type Side = 'q' | 'a';
 
-function MatchGame({ cards, sessionId, onComplete, onRestart }: ModeProps & { onRestart: () => void }) {
+function MatchGame({ cards, sessionId, onComplete, onAnswered, onRestart }: ModeProps & { onRestart: () => void }) {
   const { logReview } = useStudyWriter();
   const { reducedMotion } = usePreferences();
   const rounds = useMemo(() => buildMatchRounds(cards), [cards]);
@@ -112,6 +112,7 @@ function MatchGame({ cards, sessionId, onComplete, onRestart }: ModeProps & { on
       const next = new Set(matched);
       next.add(qId);
       matchedAll.current.add(qId);
+      onAnswered?.(matchedAll.current.size);
       setMatched(next);
       setAnnounce('Match!');
       if (next.size >= round.length) {
