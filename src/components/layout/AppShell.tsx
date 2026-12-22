@@ -73,7 +73,8 @@ export function AppShell() {
         Skip to content
       </a>
 
-      {/* Tablet / desktop sidebar */}
+      {/* Tablet / desktop sidebar (hidden in a study session, which has its own exit) */}
+      {!isSession && (
       <aside
         className={cn(
           'sticky top-0 hidden h-screen shrink-0 flex-col overflow-y-auto border-r border-border bg-surface transition-[width] duration-200 md:flex',
@@ -142,6 +143,7 @@ export function AppShell() {
           </button>
         </div>
       </aside>
+      )}
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Phone top bar. Not sticky on short (landscape) screens, to leave room for content. */}
