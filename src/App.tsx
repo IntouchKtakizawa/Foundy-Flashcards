@@ -26,6 +26,7 @@ const AboutPage = lazy(() => import('@/pages/About').then((m) => ({ default: m.A
 const ExplorePage = lazy(() => import('@/pages/Explore').then((m) => ({ default: m.ExplorePage })));
 const SharedDeckPage = lazy(() => import('@/pages/SharedDeck').then((m) => ({ default: m.SharedDeckPage })));
 const SharedStudyPage = lazy(() => import('@/pages/SharedStudy').then((m) => ({ default: m.SharedStudyPage })));
+const TrashPage = lazy(() => import('@/pages/Trash').then((m) => ({ default: m.TrashPage })));
 const NotFoundPage = lazy(() => import('@/pages/NotFound').then((m) => ({ default: m.NotFoundPage })));
 
 function PageFallback() {
@@ -55,6 +56,7 @@ function RoutedContent() {
             <Route path="decks/:deckId" element={<DeckDetailPage />} />
             <Route path="decks/:deckId/cards/new" element={<CardEditorPage />} />
             <Route path="decks/:deckId/cards/:cardId" element={<CardEditorPage />} />
+            <Route path="trash" element={<TrashPage />} />
             <Route path="import" element={<ImportPage />} />
             <Route path="study" element={<StudyHubPage />} />
             <Route path="study/session" element={<StudySessionPage />} />

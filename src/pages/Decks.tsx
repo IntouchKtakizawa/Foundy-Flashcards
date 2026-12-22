@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { BookOpen, CheckSquare, Combine, Folder, FolderPlus, LayoutGrid, Layers, List, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
+import { BookOpen, CheckSquare, Combine, Folder, FolderInput, FolderPlus, LayoutGrid, Layers, List, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { useAllCards, useDecks, useFolders, groupByDeck } from '@/state/data';
 import { usePreferences } from '@/state/preferences';
 import { useToast } from '@/state/toast';
 import { summariseCards, type DeckSummary } from '@/lib/analytics/stats';
 import { studyHref } from '@/lib/study/links';
 import { cn, plural } from '@/lib/utils';
-import { createFolder, deleteFolder, mergeDecks, renameFolder } from '@/db/repo';
+import { createFolder, deleteFolderWithUndo, mergeDecksWithUndo, renameFolder, setDecksFolder } from '@/db/repo';
 import type { Deck } from '@/types';
 import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Field';
@@ -28,13 +28,16 @@ export function DecksPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const folderParam = params.get('folder') ?? 'all';
-  const [query, setQuery] = useState('');
-  const [tag, setTag] = useState('');
-  const [status, setStatus] = useState<StatusFilter>('active');
-  const [sort, setSort] = useState<SortKey>('recent');
+  // Search, filters and sorting live in the address so Back returns to the same view.
+  const [query, setQuery] = useState(() => params.get('q') ?? '');
+  const search = useDeferredValue(query);
+  const tag = params.get('tag') ?? '';
+  const status = (params.get('show') ?? 'active') as StatusFilter;
+  const sort = (params.get('sort') ?? 'recent') as SortKey;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selecting, setSelecting] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveFolder, setMoveFolder] = useState('');
   const [folderDialog, setFolderDialog] = useState<{ id: string | null; name: string } | null>(null);
   const [folderDelete, setFolderDelete] = useState<{ id: string; name: string } | null>(null);
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -55,7 +58,7 @@ export function DecksPage() {
 
   const visible = useMemo(() => {
     if (!decks) return [];
-    const q = query.trim().toLowerCase();
+    const q = search.trim().toLowerCase();
     const list = decks.filter((d) => {
       if (status === 'active' && d.archived) return false;
       if (status === 'archived' && !d.archived) return false;
@@ -63,7 +66,7 @@ export function DecksPage() {
       if (folderParam === 'none' && d.folderId) return false;
       if (folderParam !== 'all' && folderParam !== 'none' && d.folderId !== folderParam) return false;
       if (tag && !d.tags.includes(tag)) return false;
-      if (q && ![d.name, d.description, ...d.tags].some((s) => s.toLowerCase().includes(q))) return false;
+      if (q && ![d.name, d.description, folderName.get(d.folderId ?? '') ?? '', ...d.tags].some((s) => s.toLowerCase().includes(q))) return false;
       return true;
     });
     const s = (d: Deck) => summaries.get(d.id)!;
@@ -76,8 +79,8 @@ export function DecksPage() {
       due: (a, b) => s(b).due - s(a).due,
       studied: (a, b) => (b.lastStudiedAt ?? 0) - (a.lastStudiedAt ?? 0),
     };
-    return list.sort(sorters[sort]);
-  }, [decks, query, status, folderParam, tag, sort, summaries]);
+    return list.sort(sorters[sort] ?? sorters.recent);
+  }, [decks, search, status, folderParam, tag, sort, summaries, folderName]);
 
   const selectedDecks = (decks ?? []).filter((d) => selected.has(d.id));
   const toggle = (id: string, v: boolean) =>
@@ -88,21 +91,35 @@ export function DecksPage() {
       return next;
     });
 
-  const setFolder = (id: string) => {
-    const next = new URLSearchParams(params);
-    if (id === 'all') next.delete('folder');
-    else next.set('folder', id);
-    setParams(next, { replace: true });
+  const setParam = (key: string, value: string, fallback: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value === fallback) next.delete(key);
+        else next.set(key, value);
+        return next;
+      },
+      { replace: true },
+    );
+  const setFolder = (id: string) => setParam('folder', id, 'all');
+  const onQuery = (v: string) => {
+    setQuery(v);
+    setParam('q', v, '');
   };
 
-  const activeFilters = (folderParam !== 'all' ? 1 : 0) + (status !== 'active' ? 1 : 0) + (tag ? 1 : 0) + (sort !== 'recent' ? 1 : 0);
+  const activeFilters = (folderParam !== 'all' ? 1 : 0) + (status !== 'active' ? 1 : 0) + (tag ? 1 : 0) + (query ? 1 : 0);
   const currentFolder = (folders ?? []).find((f) => f.id === folderParam);
   const resetFilters = () => {
     setQuery('');
-    setTag('');
-    setStatus('active');
-    setSort('recent');
-    setFolder('all');
+    setParams({}, { replace: true });
+  };
+
+  const attempt = async (work: () => Promise<unknown>) => {
+    try {
+      await work();
+    } catch (e) {
+      toast.error('That did not work', (e as Error).message);
+    }
   };
 
   if (!decks || !cards || !folders) {
@@ -127,6 +144,9 @@ export function DecksPage() {
         description={`${plural(decks.filter((d) => !d.archived).length, 'active deck')} · ${plural(cards.length, 'card')}`}
         actions={
           <>
+            <Button variant="ghost" icon={<Trash2 className="h-4 w-4" />} onClick={() => navigate('/trash')}>
+              Recently deleted
+            </Button>
             <Button variant="outline" icon={<Upload className="h-4 w-4" />} onClick={() => navigate('/import')}>
               Import cards
             </Button>
@@ -150,60 +170,55 @@ export function DecksPage() {
               <Button variant="outline" icon={<Upload className="h-4 w-4" />} onClick={() => navigate('/import')}>
                 Import cards
               </Button>
+              <Button variant="ghost" icon={<Trash2 className="h-4 w-4" />} onClick={() => navigate('/trash')}>
+                Recently deleted
+              </Button>
             </>
           }
         />
       ) : (
-        <section aria-label="Decks">
-          {/* Toolbar: search is always visible; filters, folders and multi-select are tucked away. */}
-          <div className="mb-3 flex items-center gap-2">
+        <div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-6">
+        {/* Folders: a rail on wide screens, a scrolling row of chips on phones and tablets. */}
+        <nav aria-label="Folders" className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 lg:sticky lg:top-6 lg:mx-0 lg:mb-0 lg:flex-col lg:gap-1 lg:overflow-visible lg:px-0">
+          {[
+            { id: 'all', name: 'All decks', count: decks.length },
+            ...folders.map((f) => ({ id: f.id, name: f.name, count: decks.filter((d) => d.folderId === f.id).length })),
+            ...(folders.length ? [{ id: 'none', name: 'Not in a folder', count: decks.filter((d) => !d.folderId).length }] : []),
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFolder(f.id)}
+              aria-current={folderParam === f.id ? 'page' : undefined}
+              className={cn(
+                'inline-flex min-h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-sm coarse:min-h-11 lg:w-full lg:rounded-lg lg:border-transparent',
+                folderParam === f.id ? 'border-accent/40 bg-accent-soft font-medium text-accent' : 'border-border text-muted hover:bg-subtle hover:text-fg',
+              )}
+            >
+              {f.id === 'all' ? <Layers className="h-4 w-4 shrink-0" aria-hidden /> : <Folder className="h-4 w-4 shrink-0" aria-hidden />}
+              <span className="max-w-[10rem] truncate lg:max-w-none lg:flex-1 lg:text-left">{f.name}</span>
+              <span className="text-xs tabular-nums opacity-70">{f.count}</span>
+            </button>
+          ))}
+          <Button size="sm" variant="ghost" className="lg:justify-start" icon={<FolderPlus className="h-4 w-4" />} onClick={() => setFolderDialog({ id: null, name: '' })}>
+            New folder
+          </Button>
+        </nav>
+
+        <section aria-label="Decks" className="min-w-0">
+          <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center">
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search decks" aria-label="Search decks" type="search" className="input-base pl-9" />
+              <input value={query} onChange={(e) => onQuery(e.target.value)} placeholder="Search names, tags, folders" aria-label="Search decks" type="search" className="input-base pl-9" />
             </div>
-            <Button
-              variant={filtersOpen || activeFilters ? 'soft' : 'outline'}
-              icon={<SlidersHorizontal className="h-4 w-4" />}
-              onClick={() => setFiltersOpen((o) => !o)}
-              aria-expanded={filtersOpen}
-              aria-controls="deck-filters"
-            >
-              <span className="hidden sm:inline">Filters</span>
-              <span className="sr-only sm:hidden">Filters and sorting</span>
-              {activeFilters > 0 && <span className="rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-5 text-accent-fg">{activeFilters}</span>}
-            </Button>
-            <Button
-              variant={selecting ? 'soft' : 'outline'}
-              icon={<CheckSquare className="h-4 w-4" />}
-              onClick={() => {
-                setSelecting((v) => !v);
-                setSelected(new Set());
-              }}
-              aria-pressed={selecting}
-            >
-              <span className="hidden sm:inline">{selecting ? 'Done' : 'Select'}</span>
-              <span className="sr-only sm:hidden">{selecting ? 'Stop selecting' : 'Select decks'}</span>
-            </Button>
-          </div>
-
-          {filtersOpen && (
-            <div id="deck-filters" className="panel mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Select label="Folder" value={folderParam} onChange={(e) => setFolder(e.target.value)}>
-                <option value="all">All decks ({decks.length})</option>
-                <option value="none">Not in a folder ({decks.filter((d) => !d.folderId).length})</option>
-                {folders.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name} ({decks.filter((d) => d.folderId === f.id).length})
-                  </option>
-                ))}
-              </Select>
-              <Select label="Show" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)}>
+            <div className="grid grid-cols-2 gap-2 md:flex">
+              <Select aria-label="Show" value={status} onChange={(e) => setParam('show', e.target.value, 'active')} wrapClassName="min-w-0" className="w-full">
                 <option value="active">Active decks</option>
-                <option value="due">Decks with cards to review</option>
-                <option value="archived">Archived decks</option>
+                <option value="due">Cards to review</option>
+                <option value="archived">Archived</option>
                 <option value="all">Everything</option>
               </Select>
-              <Select label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+              <Select aria-label="Sort by" value={sort} onChange={(e) => setParam('sort', e.target.value, 'recent')} wrapClassName="min-w-0" className="w-full">
                 <option value="recent">Recently opened</option>
                 <option value="studied">Recently studied</option>
                 <option value="name">Name</option>
@@ -212,71 +227,67 @@ export function DecksPage() {
                 <option value="due">Most to review</option>
                 <option value="mastery">Most learned</option>
               </Select>
-              {allTags.length > 0 ? (
-                <Select label="Tag" value={tag} onChange={(e) => setTag(e.target.value)}>
-                  <option value="">Any tag</option>
-                  {allTags.map((t) => (
-                    <option key={t} value={t}>
-                      #{t}
-                    </option>
-                  ))}
-                </Select>
-              ) : (
-                <div className="hidden lg:block" />
-              )}
-              <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4">
-                <Segmented
-                  label="Layout"
-                  value={view}
-                  onChange={(v) => update({ deckView: v })}
-                  options={[
-                    { value: 'grid', label: 'Cards', icon: <LayoutGrid className="h-4 w-4" aria-hidden /> },
-                    { value: 'list', label: 'List', icon: <List className="h-4 w-4" aria-hidden /> },
-                  ]}
-                />
-                <div className="ml-auto flex flex-wrap gap-2">
-                  {currentFolder && (
-                    <>
-                      <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setFolderDialog({ id: currentFolder.id, name: currentFolder.name })}>
-                        Rename folder
-                      </Button>
-                      <Button size="sm" variant="ghost" className="text-danger hover:text-danger" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setFolderDelete({ id: currentFolder.id, name: currentFolder.name })}>
-                        Delete folder
-                      </Button>
-                    </>
-                  )}
-                  <Button size="sm" variant="outline" icon={<FolderPlus className="h-3.5 w-3.5" />} onClick={() => setFolderDialog({ id: null, name: '' })}>
-                    New folder
-                  </Button>
-                  {activeFilters > 0 && (
-                    <Button size="sm" variant="ghost" onClick={resetFilters}>
-                      Reset
-                    </Button>
-                  )}
-                </div>
-              </div>
             </div>
-          )}
+          </div>
 
-          {/* Folder shortcuts — only when the person actually uses folders. */}
-          {folders.length > 0 && !filtersOpen && (
-            <div className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="group" aria-label="Folders">
-              {[{ id: 'all', name: 'All' }, ...folders.map((f) => ({ id: f.id, name: f.name })), { id: 'none', name: 'Not in a folder' }].map((f) => (
+          {allTags.length > 0 && (
+            <div className="-mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by tag">
+              {allTags.map((t) => (
                 <button
-                  key={f.id}
-                  onClick={() => setFolder(f.id)}
-                  aria-pressed={folderParam === f.id}
-                  className={cn(
-                    'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm coarse:min-h-11',
-                    folderParam === f.id ? 'border-accent/40 bg-accent-soft font-medium text-accent' : 'border-border bg-surface text-muted hover:text-fg',
-                  )}
+                  key={t}
+                  type="button"
+                  aria-pressed={tag === t}
+                  onClick={() => setParam('tag', tag === t ? '' : t, '')}
+                  className={cn('min-h-8 shrink-0 rounded-full border px-2.5 text-xs font-medium coarse:min-h-11 coarse:px-3.5', tag === t ? 'border-accent/40 bg-accent-soft text-accent' : 'border-border bg-surface text-muted hover:text-fg')}
                 >
-                  {f.id !== 'all' && f.id !== 'none' && <Folder className="h-3.5 w-3.5" aria-hidden />}
-                  {f.name}
+                  #{t}
                 </button>
               ))}
             </div>
           )}
+
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <p className="mr-auto text-xs text-muted" role="status">
+              {plural(visible.length, 'deck')}
+              {activeFilters > 0 && (
+                <button type="button" onClick={resetFilters} className="ml-2 min-h-8 font-semibold text-accent hover:underline coarse:min-h-11">
+                  Clear filters
+                </button>
+              )}
+            </p>
+            {currentFolder && (
+              <>
+                <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setFolderDialog({ id: currentFolder.id, name: currentFolder.name })}>
+                  Rename folder
+                </Button>
+                <Button size="sm" variant="ghost" className="text-danger hover:text-danger" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setFolderDelete({ id: currentFolder.id, name: currentFolder.name })}>
+                  Delete folder
+                </Button>
+              </>
+            )}
+            <Button
+              size="sm"
+              variant={selecting ? 'soft' : 'outline'}
+              icon={<CheckSquare className="h-4 w-4" />}
+              onClick={() => {
+                setSelecting((v) => !v);
+                setSelected(new Set());
+              }}
+              aria-pressed={selecting}
+            >
+              {selecting ? 'Done' : 'Select'}
+            </Button>
+            <Segmented
+              size="sm"
+              label="Layout"
+              value={view}
+              onChange={(v) => update({ deckView: v })}
+              options={[
+                { value: 'grid', label: <span className="sr-only">Cards</span>, icon: <LayoutGrid className="h-4 w-4" aria-hidden /> },
+                { value: 'list', label: <span className="sr-only">List</span>, icon: <List className="h-4 w-4" aria-hidden /> },
+              ]}
+            />
+          </div>
 
           {/* Selection bar */}
           {selecting && (
@@ -298,6 +309,18 @@ export function DecksPage() {
                 >
                   Merge
                 </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon={<FolderInput className="h-3.5 w-3.5" />}
+                  disabled={!selected.size}
+                  onClick={() => {
+                    setMoveFolder('');
+                    setMoveOpen(true);
+                  }}
+                >
+                  Move to folder
+                </Button>
               </div>
             </div>
           )}
@@ -305,7 +328,7 @@ export function DecksPage() {
           {visible.length === 0 ? (
             <EmptyState icon={<Search className="h-5 w-5" />} title="No decks match" description="Try a different search, folder or filter." action={<Button variant="outline" onClick={resetFilters}>Show all decks</Button>} />
           ) : view === 'grid' ? (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
               {visible.map((d) => (
                 <DeckCard key={d.id} view="grid" deck={d} summary={summaries.get(d.id)!} folderName={d.folderId ? folderName.get(d.folderId) : undefined} menuItems={itemsFor(d)} selected={selected.has(d.id)} onSelect={selecting ? (v) => toggle(d.id, v) : undefined} />
               ))}
@@ -317,12 +340,8 @@ export function DecksPage() {
               ))}
             </div>
           )}
-          {!selecting && decks.length > 1 && (
-            <p className="mt-4 text-xs text-muted">
-              Tip: use <span className="font-medium text-fg">Select</span> to study several decks together.
-            </p>
-          )}
         </section>
+        </div>
       )}
 
       {dialogs}
@@ -364,21 +383,59 @@ export function DecksPage() {
         title="Delete folder?"
         confirmLabel="Delete folder"
         destructive
-        description={<>The folder “{folderDelete?.name}” will be removed. Its decks are kept and moved to Unfiled.</>}
+        description={<>The folder “{folderDelete?.name}” will be removed. Its decks are kept, just no longer in a folder.</>}
         onConfirm={async () => {
           if (!folderDelete) return;
-          await deleteFolder(folderDelete.id);
-          if (folderParam === folderDelete.id) setFolder('all');
-          toast.success('Folder deleted');
-          setFolderDelete(null);
+          await attempt(async () => {
+            const undo = await deleteFolderWithUndo(folderDelete.id);
+            if (folderParam === folderDelete.id) setFolder('all');
+            toast.success('Folder deleted', undefined, { label: 'Undo', onClick: () => void attempt(undo) });
+            setFolderDelete(null);
+          });
         }}
       />
+
+      <Dialog
+        open={moveOpen}
+        onClose={() => setMoveOpen(false)}
+        title={`Move ${plural(selected.size, 'deck')}`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setMoveOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() =>
+                attempt(async () => {
+                  await setDecksFolder([...selected], moveFolder || null);
+                  toast.success(moveFolder ? 'Decks moved to folder' : 'Decks removed from folders');
+                  setSelected(new Set());
+                  setSelecting(false);
+                  setMoveOpen(false);
+                })
+              }
+            >
+              Move
+            </Button>
+          </>
+        }
+      >
+        <Select label="Folder" value={moveFolder} onChange={(e) => setMoveFolder(e.target.value)}>
+          <option value="">No folder</option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </Select>
+      </Dialog>
 
       <Dialog
         open={mergeOpen}
         onClose={() => setMergeOpen(false)}
         title="Merge decks"
-        description="Cards from the other selected decks move into the deck you choose. The other decks are then deleted. Study history is kept."
+        description="Cards and study history from the other selected decks move into the deck you choose, and the other decks are removed. Undo is offered for a few seconds; afterwards only the removed decks' names and details stay in Recently deleted, not their card membership. Shared links on removed decks are not switched off."
         footer={
           <>
             <Button variant="outline" onClick={() => setMergeOpen(false)}>
@@ -386,11 +443,19 @@ export function DecksPage() {
             </Button>
             <Button
               onClick={async () => {
-                const moved = await mergeDecks(mergeTarget, [...selected].filter((id) => id !== mergeTarget));
-                toast.success('Decks merged', `${plural(moved, 'card')} moved.`);
-                setSelected(new Set());
-                setMergeOpen(false);
-                navigate(`/decks/${mergeTarget}`);
+                await attempt(async () => {
+                  const { moved, undo } = await mergeDecksWithUndo(mergeTarget, [...selected]);
+                  toast.success('Decks merged', `${plural(moved, 'card')} moved.`, {
+                    label: 'Undo',
+                    onClick: () => void attempt(async () => {
+                      await undo();
+                      toast.success('Merge undone');
+                    }),
+                  });
+                  setSelected(new Set());
+                  setSelecting(false);
+                  setMergeOpen(false);
+                });
               }}
             >
               Merge {selected.size} decks

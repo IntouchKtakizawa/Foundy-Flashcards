@@ -1,5 +1,5 @@
 import { db } from './database';
-import { addToTrash } from './trash';
+import { addToTrash, restoreTrash } from './trash';
 import { newSrsState, schedule } from '@/lib/srs/fsrs';
 import { uid } from '@/lib/utils';
 import {
@@ -421,4 +421,160 @@ export async function deleteAllData(): Promise<void> {
       db.meta.clear(),
     ]);
   });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bulk edits and reversible destructive actions                              */
+/*                                                                            */
+/* Everything here writes only the fields it names (never `put`), so progress  */
+/* written by sync or another tab is left alone.                              */
+/* -------------------------------------------------------------------------- */
+
+/** Add and/or remove tags on many cards. Matching ignores case. Returns how many cards changed. */
+export async function bulkEditTags(ids: string[], add: string[], remove: string[] = []): Promise<number> {
+  const drop = new Set(remove.map((t) => t.toLowerCase()));
+  let changed = 0;
+  await db.transaction('rw', db.cards, async () => {
+    for (const card of await db.cards.bulkGet(ids)) {
+      if (!card) continue;
+      const tags = card.tags.filter((t) => !drop.has(t.toLowerCase()));
+      const have = new Set(tags.map((t) => t.toLowerCase()));
+      for (const t of add) {
+        if (have.has(t.toLowerCase())) continue;
+        have.add(t.toLowerCase());
+        tags.push(t);
+      }
+      if (tags.length === card.tags.length && tags.every((t, i) => t === card.tags[i])) continue;
+      await db.cards.update(card.id, { tags, updatedAt: Date.now() });
+      changed++;
+    }
+  });
+  return changed;
+}
+
+export async function setCardsFlag(ids: string[], flagged: boolean): Promise<void> {
+  await db.transaction('rw', db.cards, async () => {
+    for (const id of ids) await db.cards.update(id, { flagged: flagged ? 1 : 0 });
+  });
+}
+
+/** Move many decks into a folder (or out of any folder with `null`). */
+export async function setDecksFolder(ids: string[], folderId: string | null): Promise<void> {
+  await db.transaction('rw', db.decks, async () => {
+    for (const id of ids) await db.decks.update(id, { folderId, updatedAt: Date.now() });
+  });
+}
+
+export type CardContent = Required<CardInput>;
+export type SaveResult = { status: 'saved' | 'missing' } | { status: 'conflict'; fields: (keyof CardContent)[] };
+
+/**
+ * Write only the fields in `patch`, and only if nobody else changed them since
+ * `base` was read. A conflicting save writes nothing at all.
+ */
+export async function saveCardEdits(
+  id: string,
+  base: CardContent,
+  patch: Partial<CardContent>,
+  /** How `base` was derived from a stored card, so both sides compare alike. */
+  read: (card: Flashcard) => CardContent = (card) => card,
+): Promise<SaveResult> {
+  const same = (a: unknown, b: unknown) => JSON.stringify(normalise(a)) === JSON.stringify(normalise(b));
+  const normalise = (v: unknown): unknown => (typeof v === 'string' ? v.trim() : Array.isArray(v) ? v.map(normalise) : v);
+  return db.transaction('rw', db.cards, async (): Promise<SaveResult> => {
+    const card = await db.cards.get(id);
+    if (!card) return { status: 'missing' };
+    const stored = read(card);
+    const keys = (Object.keys(patch) as (keyof CardContent)[]).filter((k) => !same(stored[k], patch[k]));
+    const fields = keys.filter((k) => !same(stored[k], base[k]));
+    if (fields.length) return { status: 'conflict', fields };
+    if (keys.length) await db.cards.update(id, { ...Object.fromEntries(keys.map((k) => [k, patch[k]])), updatedAt: Date.now() });
+    return { status: 'saved' };
+  });
+}
+
+/** Reset progress and return a function that puts it back (for cards not reviewed since). */
+export async function resetCardProgressWithUndo(ids: string[]): Promise<() => Promise<number>> {
+  const now = Date.now();
+  const before: Array<Pick<Flashcard, 'id' | 'srs' | 'due'>> = [];
+  await db.transaction('rw', db.cards, async () => {
+    for (const card of await db.cards.bulkGet(ids)) {
+      if (!card) continue;
+      before.push({ id: card.id, srs: card.srs, due: card.due });
+      const srs = newSrsState(now);
+      await db.cards.update(card.id, { srs, due: srs.due });
+    }
+  });
+  return async () => {
+    let restored = 0;
+    await db.transaction('rw', db.cards, async () => {
+      for (const b of before) {
+        const card = await db.cards.get(b.id);
+        if (!card || card.srs.reps !== 0 || card.srs.lastReview !== null) continue;
+        await db.cards.update(b.id, { srs: b.srs, due: b.due });
+        restored++;
+      }
+    });
+    return restored;
+  };
+}
+
+/**
+ * `mergeDecks`, but the removed decks' details are kept in Recently deleted and
+ * the returned `undo` puts every moved card back where it was.
+ */
+export async function mergeDecksWithUndo(targetId: string, sourceIds: string[]): Promise<{ moved: number; undo: () => Promise<void> }> {
+  const sources = sourceIds.filter((id) => id !== targetId);
+  let moved = 0;
+  let decks: Deck[] = [];
+  let cards: Array<Pick<Flashcard, 'id' | 'deckId' | 'position'>> = [];
+  let reviews: Array<Pick<ReviewLog, 'id' | 'deckId'>> = [];
+  const trashIds: string[] = [];
+
+  await db.transaction('rw', [db.decks, db.cards, db.reviews, db.meta], async () => {
+    const target = await db.decks.get(targetId);
+    if (!target) throw new Error('The deck you chose to keep no longer exists.');
+    decks = (await db.decks.bulkGet(sources)).filter((d): d is Deck => !!d);
+    cards = (await db.cards.where('deckId').anyOf(sources).toArray()).map(({ id, deckId, position }) => ({ id, deckId, position }));
+    reviews = (await db.reviews.where('deckId').anyOf(sources).toArray()).map(({ id, deckId }) => ({ id, deckId }));
+    for (const deck of decks) {
+      trashIds.push(await addToTrash({ kind: 'deck', label: `${deck.name} (merged into ${target.name})`, decks: [deck], cards: [], reviews: [] }));
+    }
+    moved = await mergeDecks(targetId, sources);
+  });
+
+  const undo = async () => {
+    for (const id of trashIds) {
+      // Already restored or discarded from Recently deleted: nothing to put back.
+      if (await db.meta.get(`trash:${id}`)) await restoreTrash(id);
+    }
+    await db.transaction('rw', db.cards, db.reviews, db.decks, async () => {
+      for (const c of cards) {
+        if ((await db.cards.get(c.id))?.deckId === targetId && (await db.decks.get(c.deckId))) {
+          await db.cards.update(c.id, { deckId: c.deckId, position: c.position, updatedAt: Date.now() });
+        }
+      }
+      for (const r of reviews) {
+        if (await db.decks.get(r.deckId)) await db.reviews.update(r.id, { deckId: r.deckId });
+      }
+    });
+  };
+  return { moved, undo };
+}
+
+/** `deleteFolder`, returning a function that recreates it and re-files the decks that were in it. */
+export async function deleteFolderWithUndo(id: string): Promise<() => Promise<void>> {
+  const folder = await db.folders.get(id);
+  const deckIds = (await db.decks.where('folderId').equals(id).primaryKeys()) as string[];
+  await deleteFolder(id);
+  return async () => {
+    if (!folder) return;
+    await db.transaction('rw', db.folders, db.decks, async () => {
+      const { _dirty, _lm, _lmP, ...record } = folder;
+      if (!(await db.folders.get(id))) await db.folders.add(record);
+      for (const deckId of deckIds) {
+        if ((await db.decks.get(deckId))?.folderId === null) await db.decks.update(deckId, { folderId: id, updatedAt: Date.now() });
+      }
+    });
+  };
 }

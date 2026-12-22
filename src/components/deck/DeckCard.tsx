@@ -24,7 +24,7 @@ function MenuButton({ items, name }: { items: MenuItem[]; name: string }) {
       label={`Actions for ${name}`}
       items={items}
       trigger={(p) => (
-        <button {...p} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-subtle hover:text-fg coarse:h-11 coarse:w-11">
+        <button {...p} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-subtle hover:text-fg coarse:h-11 coarse:w-11">
           <Ellipsis className="h-4 w-4" aria-hidden />
         </button>
       )}
@@ -46,6 +46,7 @@ export function DeckCard({ deck, summary, folderName, menuItems, selected, onSel
       {deck.tags.slice(0, 3).map((t) => (
         <Badge key={t}>#{t}</Badge>
       ))}
+      {deck.tags.length > 3 && <Badge>+{deck.tags.length - 3}</Badge>}
     </div>
   );
 
@@ -68,7 +69,7 @@ export function DeckCard({ deck, summary, folderName, menuItems, selected, onSel
         </div>
         <div className="hidden w-28 md:block">
           <Progress value={summary.masteryPct} label={`${deck.name} mastery`} size="sm" />
-          <p className="mt-1 text-[11px] text-muted">{summary.masteryPct}% mastered</p>
+          <p className="mt-1 text-[11px] text-muted">{summary.masteryPct}% learned</p>
         </div>
         <span className="hidden w-20 text-right text-xs tabular-nums text-muted sm:block">{plural(summary.total, 'card')}</span>
         <span className="hidden w-24 text-right text-xs text-muted lg:block">{formatRelative(deck.lastStudiedAt)}</span>
