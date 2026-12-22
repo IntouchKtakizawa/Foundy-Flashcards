@@ -11,6 +11,7 @@ import type { MenuItem } from '@/components/ui/Menu';
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
 import { DeckForm, deckToValues, type DeckFormValues } from './DeckForm';
+import { RECOVERABLE, toastDeleted } from './undo';
 
 /**
  * Shared deck actions (menu items + the dialogs they open) so the deck list
@@ -80,7 +81,11 @@ export function useDeckActions() {
     }
     setBusy(true);
     try {
-      await updateDeck(editing.id, { ...values, name: values.name.trim(), description: values.description.trim() });
+      // Only send what was changed in this dialog, so edits made elsewhere survive.
+      const before = deckToValues(editing);
+      const after = { ...values, name: values.name.trim(), description: values.description.trim() };
+      const patch = Object.fromEntries(Object.entries(after).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k as keyof DeckFormValues])));
+      if (Object.keys(patch).length) await updateDeck(editing.id, patch);
       toast.success('Deck updated');
       setEditing(null);
     } finally {
@@ -121,21 +126,24 @@ export function useDeckActions() {
         onClose={() => setDeleting(null)}
         destructive
         title="Delete deck?"
-        confirmLabel="Delete permanently"
+        confirmLabel="Delete deck"
         loading={busy}
         description={
           <>
-            <strong className="text-fg">“{deleting?.name}”</strong> and all of its cards and study history will be permanently removed from this device. This can’t be undone — export it first if you might need it.
+            <strong className="text-fg">“{deleting?.name}”</strong>, its cards and study history will be removed. {RECOVERABLE}
+            {deleting?.share && deleting.share.visibility !== 'private' && <> Its shared link is not switched off by deleting: set sharing to Private first if you want that.</>}
           </>
         }
         onConfirm={async () => {
           if (!deleting) return;
           setBusy(true);
           try {
-            await deleteDeck(deleting.id);
-            toast.success('Deck deleted');
+            const trashId = await deleteDeck(deleting.id);
+            toastDeleted(toast, 'Deck deleted', trashId);
             setDeleting(null);
             if (window.location.hash.includes(deleting.id)) navigate('/decks');
+          } catch (e) {
+            toast.error('Could not delete the deck', (e as Error).message);
           } finally {
             setBusy(false);
           }

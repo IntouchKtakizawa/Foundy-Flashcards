@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowDown,
@@ -10,6 +10,7 @@ import {
   Copy,
   Ellipsis,
   Flag,
+  FlagOff,
   FolderInput,
   GripVertical,
   Layers,
@@ -18,30 +19,34 @@ import {
   RotateCcw,
   Search,
   Share2,
+  Tag,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useDeck, useDeckCards, useDecks } from '@/state/data';
 import { usePreferences } from '@/state/preferences';
 import { useToast } from '@/state/toast';
-import { deleteCards, duplicateCard, moveCardsToDeck, reorderCards, resetCardProgress, setCardFlag, touchDeckOpened } from '@/db/repo';
+import { bulkEditTags, deleteCards, duplicateCard, moveCardsToDeck, reorderCards, resetCardProgressWithUndo, setCardFlag, setCardsFlag, touchDeckOpened } from '@/db/repo';
 import { summariseCards } from '@/lib/analytics/stats';
 import { masteryLevel, MASTERY_LABELS } from '@/lib/srs/fsrs';
 import { studyHref } from '@/lib/study/links';
 import { stripMarkdown } from '@/lib/markdown/render';
-import { cn, formatRelative, plural } from '@/lib/utils';
+import { cn, formatRelative, parseTags, plural } from '@/lib/utils';
 import { STUDY_MODE_LABELS, type Flashcard, type StudyMode } from '@/types';
 import { Button } from '@/components/ui/Button';
-import { Select } from '@/components/ui/Field';
+import { Input, Select } from '@/components/ui/Field';
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
 import { Menu } from '@/components/ui/Menu';
-import { Badge, Checkbox, EmptyState, Progress, Skeleton } from '@/components/ui/misc';
+import { Badge, Checkbox, EmptyState, Progress, Segmented, Skeleton } from '@/components/ui/misc';
 import { DeckGlyph } from '@/components/deck/deckVisuals';
 import { useDeckActions } from '@/components/deck/useDeckActions';
 import { MarkdownView } from '@/components/card/MarkdownView';
 import { ShareDialog } from '@/components/deck/ShareDialog';
+import { RECOVERABLE, toastDeleted } from '@/components/deck/undo';
 
 type CardFilter = 'all' | 'due' | 'new' | 'flagged' | 'mastered';
+type CardSort = 'order' | 'newest' | 'edited' | 'due' | 'question';
+const PAGE = 200;
 
 const MASTERY_TONE = { new: 'neutral', learning: 'warning', familiar: 'accent', mastered: 'success' } as const;
 
@@ -66,6 +71,12 @@ export function DeckDetailPage() {
   const [shareOpen, setShareOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
+  const [sort, setSort] = useState<CardSort>('order');
+  const [tag, setTag] = useState('');
+  const [limit, setLimit] = useState(PAGE);
+  const [tagDialog, setTagDialog] = useState<{ mode: 'add' | 'remove'; text: string } | null>(null);
+  const [confirmReset, setConfirmReset] = useState<string[] | null>(null);
+  const search = useDeferredValue(query);
 
   useEffect(() => {
     if (deckId) void touchDeckOpened(deckId);
@@ -80,22 +91,41 @@ export function DeckDetailPage() {
 
   const summary = useMemo(() => summariseCards(cards ?? []), [cards]);
 
+  const cardTags = useMemo(() => [...new Set((cards ?? []).flatMap((c) => c.tags))].sort((a, b) => a.localeCompare(b)), [cards]);
+  const position = useMemo(() => new Map((cards ?? []).map((c, i) => [c.id, i])), [cards]);
+  const activeTag = cardTags.includes(tag) ? tag : '';
+
   const visible = useMemo(() => {
     if (!cards) return [];
-    const q = query.trim().toLowerCase();
+    const q = search.trim().toLowerCase();
     const now = Date.now();
-    return cards.filter((c) => {
+    const list = cards.filter((c) => {
       const level = masteryLevel(c.srs);
       if (filter === 'due' && (level === 'new' || c.due > now)) return false;
       if (filter === 'new' && level !== 'new') return false;
       if (filter === 'flagged' && !c.flagged) return false;
       if (filter === 'mastered' && level !== 'mastered') return false;
+      if (activeTag && !c.tags.includes(activeTag)) return false;
       if (q && ![c.question, c.answer, c.hint, c.explanation, ...c.tags].some((s) => s.toLowerCase().includes(q))) return false;
       return true;
     });
-  }, [cards, query, filter]);
+    if (sort === 'newest') list.sort((a, b) => b.createdAt - a.createdAt);
+    else if (sort === 'edited') list.sort((a, b) => b.updatedAt - a.updatedAt);
+    // Cards never studied have no review date, so they go last.
+    else if (sort === 'due') list.sort((a, b) => Number(!a.srs.reps) - Number(!b.srs.reps) || a.due - b.due);
+    else if (sort === 'question') list.sort((a, b) => a.question.localeCompare(b.question, undefined, { numeric: true }));
+    return list;
+  }, [cards, search, filter, activeTag, sort]);
 
-  const canReorder = filter === 'all' && !query.trim();
+  const canReorder = sort === 'order' && filter === 'all' && !activeTag && !query.trim();
+
+  // Bulk actions only ever touch cards that still exist in this deck.
+  const picked = (cards ?? []).filter((c) => selected.has(c.id));
+  const pickedIds = picked.map((c) => c.id);
+  const hiddenPicked = picked.length - visible.filter((c) => selected.has(c.id)).length;
+  const pickedTags = [...new Set(picked.flatMap((c) => c.tags))].sort((a, b) => a.localeCompare(b));
+  // A search result linked from elsewhere must be rendered even past the first page.
+  const shown = visible.slice(0, Math.max(limit, highlight ? visible.findIndex((c) => c.id === highlight) + 1 : 0));
 
   if (deck === undefined || cards === undefined) {
     return (
@@ -145,6 +175,24 @@ export function DeckDetailPage() {
       if (v) n.add(id);
       else n.delete(id);
       return n;
+    });
+
+  const attempt = async (work: () => Promise<unknown>) => {
+    try {
+      await work();
+    } catch (e) {
+      toast.error('That did not work', (e as Error).message);
+    }
+  };
+
+  const applyTags = () =>
+    attempt(async () => {
+      if (!tagDialog) return;
+      const tags = parseTags(tagDialog.text);
+      if (!tags.length) return;
+      const n = await bulkEditTags(pickedIds, tagDialog.mode === 'add' ? tags : [], tagDialog.mode === 'remove' ? tags : []);
+      toast.success(n ? `Tags updated on ${plural(n, 'card')}` : 'No cards needed changing');
+      setTagDialog(null);
     });
 
   const allVisibleSelected = visible.length > 0 && visible.every((c) => selected.has(c.id));
@@ -274,7 +322,7 @@ export function DeckDetailPage() {
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
               <input value={query} onChange={(e) => setQuery(e.target.value)} type="search" className="input-base pl-9" placeholder="Search cards in this deck" aria-label="Search cards in this deck" />
             </div>
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex">
             <Select aria-label="Filter cards" value={filter} onChange={(e) => setFilter(e.target.value as CardFilter)} wrapClassName="min-w-0 flex-1 sm:flex-none" className="w-full sm:w-auto">
               <option value="all">All cards ({cards.length})</option>
               <option value="due">To review ({summary.due})</option>
@@ -282,6 +330,23 @@ export function DeckDetailPage() {
               <option value="flagged">Marked for revision ({summary.flagged})</option>
               <option value="mastered">Mastered ({summary.mastered})</option>
             </Select>
+            <Select aria-label="Sort cards" value={sort} onChange={(e) => setSort(e.target.value as CardSort)} wrapClassName="min-w-0 sm:flex-none" className="w-full sm:w-auto">
+              <option value="order">Deck order</option>
+              <option value="newest">Newest first</option>
+              <option value="edited">Recently edited</option>
+              <option value="due">Next review first</option>
+              <option value="question">Question A–Z</option>
+            </Select>
+            {cardTags.length > 0 && (
+              <Select aria-label="Filter by tag" value={activeTag} onChange={(e) => setTag(e.target.value)} wrapClassName="min-w-0 sm:flex-none" className="w-full sm:w-auto">
+                <option value="">Any tag</option>
+                {cardTags.map((t) => (
+                  <option key={t} value={t}>
+                    #{t}
+                  </option>
+                ))}
+              </Select>
+            )}
             <Button
               variant={selecting ? 'soft' : 'outline'}
               icon={<CheckSquare className="h-4 w-4" />}
@@ -305,18 +370,30 @@ export function DeckDetailPage() {
                   onChange={(v) => setSelected(v ? new Set(visible.map((c) => c.id)) : new Set())}
                   label="Select all visible cards"
                 />
-                <span className="font-medium text-fg">{selected.size ? `${selected.size} selected` : 'Select cards'}</span>
-                <div className="flex flex-1 flex-wrap items-center justify-end gap-1">
-                  <Button size="sm" variant="ghost" disabled={!selected.size} icon={<BookOpen className="h-3.5 w-3.5" />} onClick={() => navigate(studyHref({ deckIds: [deck.id], mode: 'classic', cardIds: [...selected] }))}>
+                <span className="font-medium text-fg" role="status">
+                  {picked.length ? `${picked.length} selected` : 'Select cards'}
+                  {hiddenPicked > 0 && <span className="font-normal text-muted"> ({hiddenPicked} hidden by filters)</span>}
+                </span>
+                <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto sm:flex-1 sm:justify-end">
+                  <Button size="sm" variant="ghost" disabled={!picked.length} icon={<BookOpen className="h-3.5 w-3.5" />} onClick={() => navigate(studyHref({ deckIds: [deck.id], mode: 'classic', cardIds: pickedIds }))}>
                     Study
                   </Button>
-                  <Button size="sm" variant="ghost" icon={<FolderInput className="h-3.5 w-3.5" />} disabled={!selected.size || !otherDecks.length} onClick={() => { setMoveTarget(otherDecks[0]?.id ?? ''); setMoveOpen(true); }}>
+                  <Button size="sm" variant="ghost" disabled={!picked.length} icon={<Tag className="h-3.5 w-3.5" />} onClick={() => setTagDialog({ mode: 'add', text: '' })}>
+                    Tags
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={!picked.length} icon={<Flag className="h-3.5 w-3.5" />} onClick={() => attempt(async () => { await setCardsFlag(pickedIds, true); toast.success(`${plural(picked.length, 'card')} marked`); })}>
+                    Mark
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={!picked.some((c) => c.flagged)} icon={<FlagOff className="h-3.5 w-3.5" />} onClick={() => attempt(async () => { await setCardsFlag(pickedIds, false); toast.success('Marks removed'); })}>
+                    Unmark
+                  </Button>
+                  <Button size="sm" variant="ghost" icon={<FolderInput className="h-3.5 w-3.5" />} disabled={!picked.length || !otherDecks.length} onClick={() => { setMoveTarget(otherDecks[0]?.id ?? ''); setMoveOpen(true); }}>
                     Move
                   </Button>
-                  <Button size="sm" variant="ghost" disabled={!selected.size} icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={async () => { await resetCardProgress([...selected]); toast.success('Progress reset', `${plural(selected.size, 'card')} will be treated as new.`); }}>
+                  <Button size="sm" variant="ghost" disabled={!picked.length} icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setConfirmReset(pickedIds)}>
                     Reset
                   </Button>
-                  <Button size="sm" variant="ghost" disabled={!selected.size} className="text-danger hover:text-danger" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirmDelete([...selected])}>
+                  <Button size="sm" variant="ghost" disabled={!picked.length} className="text-danger hover:text-danger" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirmDelete(pickedIds)}>
                     Delete
                   </Button>
                 </div>
@@ -333,8 +410,8 @@ export function DeckDetailPage() {
               <p className="px-4 py-10 text-center text-sm text-muted">No cards match this search or filter.</p>
             ) : (
               <ol className="divide-y divide-border">
-                {visible.map((card) => {
-                  const index = cards.indexOf(card);
+                {shown.map((card) => {
+                  const index = position.get(card.id)!;
                   return (
                     <CardRow
                       key={card.id}
@@ -363,6 +440,13 @@ export function DeckDetailPage() {
                 })}
               </ol>
             )}
+            {shown.length < visible.length && (
+              <div className="border-t border-border p-3 text-center">
+                <Button variant="outline" size="sm" onClick={() => setLimit(shown.length + PAGE)}>
+                  Show more ({visible.length - shown.length} left)
+                </Button>
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -376,20 +460,91 @@ export function DeckDetailPage() {
         destructive
         title={confirmDelete && confirmDelete.length > 1 ? `Delete ${confirmDelete.length} cards?` : 'Delete card?'}
         confirmLabel="Delete"
-        description="The card and its study history will be permanently removed. This can’t be undone."
-        onConfirm={async () => {
-          if (!confirmDelete) return;
-          await deleteCards(confirmDelete);
-          toast.success(confirmDelete.length > 1 ? `${confirmDelete.length} cards deleted` : 'Card deleted');
-          setSelected((s) => new Set([...s].filter((id) => !confirmDelete.includes(id))));
-          setConfirmDelete(null);
-        }}
+        description={<>{confirmDelete && confirmDelete.length > 1 ? 'These cards and their study history' : 'This card and its study history'} will be removed. {RECOVERABLE}</>}
+        onConfirm={() =>
+          attempt(async () => {
+            if (!confirmDelete) return;
+            const trashId = await deleteCards(confirmDelete);
+            toastDeleted(toast, confirmDelete.length > 1 ? `${confirmDelete.length} cards deleted` : 'Card deleted', trashId);
+            setSelected((s) => new Set([...s].filter((id) => !confirmDelete.includes(id))));
+            setConfirmDelete(null);
+          })
+        }
       />
+
+      <ConfirmDialog
+        open={!!confirmReset}
+        onClose={() => setConfirmReset(null)}
+        destructive
+        title={`Reset progress on ${plural(confirmReset?.length ?? 0, 'card')}?`}
+        confirmLabel="Reset progress"
+        description="Their review schedule starts again from new. Undo is only offered for a few seconds afterwards; this is not kept in Recently deleted."
+        onConfirm={() =>
+          attempt(async () => {
+            if (!confirmReset) return;
+            const undo = await resetCardProgressWithUndo(confirmReset);
+            toast.info('Progress reset', `${plural(confirmReset.length, 'card')} will be treated as new.`, {
+              label: 'Undo',
+              onClick: () => void attempt(async () => toast.success(`Progress restored on ${plural(await undo(), 'card')}`)),
+            });
+            setConfirmReset(null);
+          })
+        }
+      />
+
+      <Dialog
+        open={!!tagDialog}
+        onClose={() => setTagDialog(null)}
+        title={`Tags on ${plural(picked.length, 'card')}`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setTagDialog(null)}>
+              Cancel
+            </Button>
+            <Button disabled={!parseTags(tagDialog?.text ?? '').length} onClick={applyTags}>
+              {tagDialog?.mode === 'remove' ? 'Remove tags' : 'Add tags'}
+            </Button>
+          </>
+        }
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void applyTags();
+          }}
+        >
+          <Segmented
+            label="Add or remove"
+            value={tagDialog?.mode ?? 'add'}
+            onChange={(mode) => setTagDialog({ mode, text: '' })}
+            options={[
+              { value: 'add', label: 'Add' },
+              { value: 'remove', label: 'Remove' },
+            ]}
+          />
+          <Input label="Tags" hint="Separate with commas" value={tagDialog?.text ?? ''} onChange={(e) => setTagDialog((d) => (d ? { ...d, text: e.target.value } : d))} data-autofocus />
+          {tagDialog?.mode === 'remove' && (
+            <div className="flex flex-wrap gap-1.5">
+              {pickedTags.length ? (
+                pickedTags.map((t) => (
+                  <Button key={t} size="sm" variant="outline" onClick={() => setTagDialog((d) => (d ? { ...d, text: parseTags(`${d.text},${t}`).join(', ') } : d))}>
+                    #{t}
+                  </Button>
+                ))
+              ) : (
+                <p className="text-sm text-muted">The selected cards have no tags.</p>
+              )}
+            </div>
+          )}
+        </form>
+      </Dialog>
 
       <Dialog
         open={moveOpen}
         onClose={() => setMoveOpen(false)}
-        title={`Move ${plural(selected.size, 'card')}`}
+        title={`Move ${plural(picked.length, 'card')}`}
         size="sm"
         footer={
           <>
@@ -399,7 +554,12 @@ export function DeckDetailPage() {
             <Button
               disabled={!moveTarget}
               onClick={async () => {
-                await moveCardsToDeck([...selected], moveTarget);
+                try {
+                  await moveCardsToDeck(pickedIds, moveTarget);
+                } catch (e) {
+                  toast.error('Could not move the cards', (e as Error).message);
+                  return;
+                }
                 toast.success('Cards moved', undefined, { label: 'Open deck', onClick: () => navigate(`/decks/${moveTarget}`) });
                 setSelected(new Set());
                 setMoveOpen(false);
