@@ -16,7 +16,7 @@ import {
   type StudySession,
 } from '@/types';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.2.0';
 export const BACKUP_SCHEMA_VERSION = 1;
 
 export interface FoundyBackup {
