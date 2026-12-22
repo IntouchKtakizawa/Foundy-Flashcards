@@ -127,6 +127,18 @@ describe('account workspace change capture', () => {
     expect(await db().tombstones.get(['decks', a.id])).toBeTruthy();
   });
 
+  it('leaves a shared deck record untouched when a card is deleted', async () => {
+    const deck = await createDeck({ name: 'Shared' });
+    await updateDeck(deck.id, { share: { slug: 's', visibility: 'unlisted', subject: '', publishedAt: 1 } });
+    const card = await createCard(deck.id, { question: 'q', answer: 'a' });
+    await markAllClean();
+    const before = await db().decks.get(deck.id);
+    await deleteCards([card.id]);
+    await settle();
+    // Decks sync as whole records: a bump here could overwrite a newer rename elsewhere.
+    expect(await db().decks.get(deck.id)).toEqual(before);
+  });
+
   it('does not queue an upload for opening a deck', async () => {
     const deck = await createDeck({ name: 'Bio' });
     await markAllClean();

@@ -1,3 +1,4 @@
+import { pruneTrash } from '@/db/trash';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { PanelLeftClose, PanelLeftOpen, Search, Settings, WifiOff } from 'lucide-react';
@@ -38,6 +39,10 @@ export function AppShell() {
   const phoneNav = NAV_ITEMS.filter((i) => !(i as { hideOnPhone?: boolean }).hideOnPhone).slice(0, 5);
   // A study session is "focus mode" on phones: no top or bottom bars competing with the card.
   const isSession = location.pathname.startsWith('/study/session');
+  // Expire old "Recently deleted" copies even if that page is never opened.
+  useEffect(() => {
+    void pruneTrash().catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
