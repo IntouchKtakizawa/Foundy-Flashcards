@@ -86,11 +86,15 @@ function Editor({ deckId, cardId }: { deckId: string; cardId?: string }) {
     const current = docRef.current;
     if (!current) {
       const stored = card ? toForm(card) : { ...EMPTY, tags: carriedTags };
-      initial.current = stored;
+      initial.current = { ...stored };
       update({ base: stored, form: stored });
       setPending(readDraft(key, stored));
     } else if (card && !pendingRef.current) {
-      update(rebase(current.base, current.form, toForm(card)));
+      const next = rebase(current.base, current.form, toForm(card));
+      // "Revert edits" must never bring back text that was since replaced elsewhere.
+      for (const k of changedFields(current.base, next.base)) Object.assign(initial.current, { [k]: next.base[k] });
+      initial.current = { ...initial.current };
+      update(next);
     }
   }, [card]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -184,6 +188,7 @@ function Editor({ deckId, cardId }: { deckId: string; cardId?: string }) {
     const stored = toForm(card);
     const theirs = Object.fromEntries(conflict.map((k) => [k, stored[k]]));
     setConflict([]);
+    initial.current = { ...initial.current, ...theirs };
     apply({ base: { ...d.base, ...theirs }, form: keep === 'saved' ? { ...d.form, ...theirs } : d.form });
   };
 
@@ -202,7 +207,9 @@ function Editor({ deckId, cardId }: { deckId: string; cardId?: string }) {
     setSaving(true);
     try {
       if (isEdit) {
-        if ((await persist()) !== 'saved') return;
+        const result = await persist();
+        if (result === 'conflict') document.getElementById('card-conflict')?.scrollIntoView({ block: 'center' });
+        if (result !== 'saved') return;
         toast.success('Card saved');
         if (another) navigate(`/decks/${deckId}/cards/new`, { state: { tags: docRef.current.form.tags } });
         else navigate(`/decks/${deckId}?card=${cardId}`);
@@ -380,7 +387,7 @@ function Editor({ deckId, cardId }: { deckId: string; cardId?: string }) {
       )}
 
       {conflict.length > 0 && card && (
-        <div className="mb-5 rounded-xl border border-warning/40 bg-warning/10 p-4" role="alert">
+        <div id="card-conflict" className="mb-5 scroll-mt-20 rounded-xl border border-warning/40 bg-warning/10 p-4" role="alert">
           <h2 className="text-sm font-semibold">This card was changed somewhere else</h2>
           <p className="mt-1 text-sm text-muted">
             Another tab or device saved a different {conflict.map((k) => FIELD_NAMES[k]).join(', ')}. Nothing has been overwritten.
@@ -464,19 +471,19 @@ function Editor({ deckId, cardId }: { deckId: string; cardId?: string }) {
             <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex">
               {isEdit ? (
                 <>
-                  <Button variant="outline" onClick={() => save(true)} loading={saving}>
+                  <Button variant="outline" onClick={() => save(true)} loading={saving} disabled={!!pending}>
                     Save & new
                   </Button>
-                  <Button type="submit" icon={<Save className="h-4 w-4" />} loading={saving}>
+                  <Button type="submit" icon={<Save className="h-4 w-4" />} loading={saving} disabled={!!pending}>
                     Done
                   </Button>
                 </>
               ) : (
                 <>
-                  <Button variant="outline" onClick={() => save(false)} loading={saving}>
+                  <Button variant="outline" onClick={() => save(false)} loading={saving} disabled={!!pending}>
                     Save & close
                   </Button>
-                  <Button type="submit" icon={<Check className="h-4 w-4" />} loading={saving}>
+                  <Button type="submit" icon={<Check className="h-4 w-4" />} loading={saving} disabled={!!pending}>
                     <span className="sm:hidden">Save & next</span>
                     <span className="hidden sm:inline">Save & add another</span>
                   </Button>

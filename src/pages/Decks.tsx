@@ -144,8 +144,8 @@ export function DecksPage() {
         description={`${plural(decks.filter((d) => !d.archived).length, 'active deck')} · ${plural(cards.length, 'card')}`}
         actions={
           <>
-            <Button variant="ghost" icon={<Trash2 className="h-4 w-4" />} onClick={() => navigate('/trash')}>
-              Recently deleted
+            <Button variant="ghost" title="Recently deleted" icon={<Trash2 className="h-4 w-4" />} onClick={() => navigate('/trash')}>
+              <span className="sr-only lg:not-sr-only">Recently deleted</span>
             </Button>
             <Button variant="outline" icon={<Upload className="h-4 w-4" />} onClick={() => navigate('/import')}>
               Import cards
@@ -206,12 +206,12 @@ export function DecksPage() {
         </nav>
 
         <section aria-label="Decks" className="min-w-0">
-          <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center">
+          <div className="mb-3 flex flex-col gap-2 xl:flex-row xl:items-center">
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
               <input value={query} onChange={(e) => onQuery(e.target.value)} placeholder="Search names, tags, folders" aria-label="Search decks" type="search" className="input-base pl-9" />
             </div>
-            <div className="grid grid-cols-2 gap-2 md:flex">
+            <div className="grid grid-cols-2 gap-2 xl:flex">
               <Select aria-label="Show" value={status} onChange={(e) => setParam('show', e.target.value, 'active')} wrapClassName="min-w-0" className="w-full">
                 <option value="active">Active decks</option>
                 <option value="due">Cards to review</option>
@@ -219,7 +219,7 @@ export function DecksPage() {
                 <option value="all">Everything</option>
               </Select>
               <Select aria-label="Sort by" value={sort} onChange={(e) => setParam('sort', e.target.value, 'recent')} wrapClassName="min-w-0" className="w-full">
-                <option value="recent">Recently opened</option>
+                <option value="recent">Recent</option>
                 <option value="studied">Recently studied</option>
                 <option value="name">Name</option>
                 <option value="created">Newest</option>
