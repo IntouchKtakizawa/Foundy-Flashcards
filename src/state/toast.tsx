@@ -30,7 +30,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (tone: ToastTone, title: string, description?: string, action?: ToastItem['action']) => {
       const id = ++counter.current;
       setItems((xs) => [...xs.slice(-3), { id, tone, title, description, action }]);
-      window.setTimeout(() => dismiss(id), tone === 'error' ? 7000 : 4500);
+      window.setTimeout(() => dismiss(id), action ? 10000 : tone === 'error' ? 7000 : 4500);
     },
     [dismiss],
   );

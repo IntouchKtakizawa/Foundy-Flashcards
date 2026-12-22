@@ -269,3 +269,12 @@ export function calendarHeatmap(reviews: Pick<ReviewLog, 'reviewedAt' | 'correct
   });
   return { columns, max };
 }
+
+/**
+ * How often you recalled a card that was already in review when spaced
+ * repetition asked for it again. First-time learning steps are excluded.
+ */
+export function reviewRecall(reviews: Pick<ReviewLog, 'mode' | 'prevState' | 'correct' | 'reviewedAt'>[], since = 0): { total: number; pct: number | null } {
+  const due = reviews.filter((r) => r.mode === 'srs' && r.prevState === 2 && r.reviewedAt >= since);
+  return { total: due.length, pct: accuracy(due) };
+}

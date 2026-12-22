@@ -27,6 +27,9 @@ export interface ParsedCard {
   explanation: string;
   tags: string[];
   aliases: string[];
+  /** Inline data-URL images (Foundy JSON files only). */
+  questionImage?: string | null;
+  answerImage?: string | null;
   /** Human-readable location, e.g. "Lines 4–7" or "Row 12". */
   location: string;
   startLine: number | null;

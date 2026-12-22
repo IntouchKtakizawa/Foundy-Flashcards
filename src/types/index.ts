@@ -204,6 +204,11 @@ export interface Preferences {
   deckView: 'grid' | 'list';
   sidebarCollapsed: boolean;
   onboardingDismissed: boolean;
+  /** Cards to aim for in one study session. 0 = no goal. */
+  sessionGoal: number;
+  reminderEnabled: boolean;
+  /** Local time, "HH:MM". */
+  reminderTime: string;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -221,6 +226,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   deckView: 'grid',
   sidebarCollapsed: false,
   onboardingDismissed: false,
+  sessionGoal: 0,
+  reminderEnabled: false,
+  reminderTime: '18:00',
 };
 
 export interface PreferencesRecord extends Preferences, SyncFields {

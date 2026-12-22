@@ -1,8 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Brain, Check, GraduationCap, Play } from 'lucide-react';
+import { Brain, Check, GraduationCap, Play, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Badge, Disclosure, EmptyState, PageHeader, SectionTitle, Skeleton, Switch } from '@/components/ui/misc';
+import { Badge, Disclosure, EmptyState, PageHeader, SectionTitle, Segmented, Skeleton, Switch } from '@/components/ui/misc';
+import { Input } from '@/components/ui/Field';
+import { MasteryBar } from '@/components/study/Mastery';
+import { ScheduleExplainer } from '@/components/study/ScheduleExplainer';
+import { db } from '@/db/database';
+import { masteryCounts } from '@/lib/srs/present';
+import { latestMissedIds } from '@/lib/study/session';
 import { DeckGlyph } from '@/components/deck/deckVisuals';
 import { MODE_META, MODE_ORDER } from '@/components/study/modeMeta';
 import { summariseCards, type DeckSummary } from '@/lib/analytics/stats';
@@ -10,7 +17,7 @@ import { parseStudyParams, studyHref } from '@/lib/study/links';
 import { cn, plural } from '@/lib/utils';
 import { groupByDeck, useAllCards, useDecks } from '@/state/data';
 import { usePreferences } from '@/state/preferences';
-import type { StudyMode } from '@/types';
+import type { CardOrder, StudyMode } from '@/types';
 
 export function StudyHubPage() {
   const decks = useDecks();
@@ -27,6 +34,17 @@ export function StudyHubPage() {
   const [showArchived, setShowArchived] = useState(false);
 
   const effectiveMode = mode ?? prefs.defaultStudyMode;
+  const [missedOnly, setMissedOnly] = useState(initial.missedOnly ?? false);
+  const [orderChoice, setOrderChoice] = useState<CardOrder | null>(initial.order ?? null);
+  const order = orderChoice ?? prefs.cardOrder;
+  // null = follow the Settings default.
+  const [goalInput, setGoalInput] = useState<string | null>(initial.goal !== undefined ? String(initial.goal) : null);
+  const goalValue = goalInput ?? (prefs.sessionGoal ? String(prefs.sessionGoal) : '');
+  const goal = Math.min(9999, Math.max(0, Math.floor(Number(goalValue) || 0)));
+  const reviews = useLiveQuery(() => db.reviews.toArray(), []);
+  const missedIds = useMemo(() => latestMissedIds(reviews ?? []), [reviews]);
+  // Match and exam draw their own random order.
+  const orderable = effectiveMode !== 'match' && effectiveMode !== 'exam';
 
   const summaries = useMemo(() => {
     const m = new Map<string, DeckSummary & { flaggedCount: number }>();
@@ -57,11 +75,17 @@ export function StudyHubPage() {
 
   const stat = (id: string) => summaries.get(id);
   const selectedIds = [...selected];
-  const selectedTotal = selectedIds.reduce((n, id) => n + (stat(id)?.total ?? 0), 0);
   const selectedDue = selectedIds.reduce((n, id) => n + (stat(id)?.due ?? 0), 0);
   const selectedNew = selectedIds.reduce((n, id) => n + (stat(id)?.newCount ?? 0), 0);
   const selectedFlagged = selectedIds.reduce((n, id) => n + (stat(id)?.flaggedCount ?? 0), 0);
-  const studyable = flaggedOnly ? selectedFlagged : selectedTotal;
+  const selectedCards = useMemo(() => (cards ?? []).filter((c) => selected.has(c.deckId)), [cards, selected]);
+  const selectedMissed = selectedCards.filter((c) => missedIds.has(c.id)).length;
+  const studyable = selectedCards.filter((c) => (!flaggedOnly || c.flagged) && (!missedOnly || missedIds.has(c.id))).length;
+  // Cards still in a deck that isn't archived whose latest answer was wrong.
+  const activeDeckIds = new Set(sorted.filter((d) => !d.archived).map((d) => d.id));
+  const missedCards = (cards ?? []).filter((c) => activeDeckIds.has(c.deckId) && missedIds.has(c.id));
+  const filtered = flaggedOnly || missedOnly;
+  const countNoun = missedOnly ? 'incorrect card' : flaggedOnly ? 'marked card' : 'card';
 
   const dueDecks = sorted.filter((d) => !d.archived && (stat(d.id)?.due ?? 0) > 0);
   const totalDue = dueDecks.reduce((n, d) => n + (stat(d.id)?.due ?? 0), 0);
@@ -76,7 +100,7 @@ export function StudyHubPage() {
 
   const start = () => {
     if (!selected.size || !studyable) return;
-    navigate(studyHref({ deckIds: selectedIds, mode: effectiveMode, flaggedOnly }));
+    navigate(studyHref({ deckIds: selectedIds, mode: effectiveMode, flaggedOnly, missedOnly, order: orderable ? orderChoice ?? undefined : undefined, goal: goalInput === null ? undefined : goal }));
   };
 
   if (!decks || !cards) {
@@ -117,15 +141,15 @@ export function StudyHubPage() {
   const hint = !selected.size
     ? 'Choose at least one deck.'
     : !studyable
-      ? flaggedOnly
-        ? 'No marked cards in these decks.'
+      ? filtered
+        ? 'No cards match these filters.'
         : 'The selected decks have no cards yet.'
       : effectiveMode === 'srs' && selectedDue === 0 && selectedNew === 0
         ? 'Nothing is due — you can still study ahead.'
         : null;
 
   const summaryLine = selected.size
-    ? `${plural(flaggedOnly ? selectedFlagged : selectedTotal, flaggedOnly ? 'marked card' : 'card')} · ${MODE_META[effectiveMode].label}`
+    ? `${plural(studyable, countNoun)} · ${MODE_META[effectiveMode].label}`
     : MODE_META[effectiveMode].label;
 
   return (
@@ -140,7 +164,7 @@ export function StudyHubPage() {
             </span>
             <div className="min-w-0">
               <h2 id="due-now-title" className="text-sm font-semibold">
-                {plural(totalDue, 'card')} due today
+                {plural(totalDue, 'card')} due now
               </h2>
               <p className="truncate text-sm text-muted">
                 {dueDecks.length === 1 ? dueDecks[0].name : `Across ${plural(dueDecks.length, 'deck')}`}
@@ -149,6 +173,25 @@ export function StudyHubPage() {
           </div>
           <Button size="lg" icon={<Play className="h-4 w-4" />} className="w-full sm:w-auto" onClick={() => navigate(studyHref({ deckIds: dueDecks.map((d) => d.id), mode: 'srs' }))}>
             Review due cards
+          </Button>
+        </section>
+      )}
+
+      {missedCards.length > 0 && (
+        <section className="panel mb-6 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5" aria-labelledby="missed-title">
+          <div className="min-w-0">
+            <h2 id="missed-title" className="text-sm font-semibold">
+              {plural(missedCards.length, 'card')} answered incorrectly
+            </h2>
+            <p className="text-sm text-muted">Based on your latest answer to each card.</p>
+          </div>
+          <Button
+            variant="outline"
+            icon={<RotateCcw className="h-4 w-4" />}
+            className="w-full sm:w-auto"
+            onClick={() => navigate(studyHref({ deckIds: [...new Set(missedCards.map((c) => c.deckId))], mode: 'classic', missedOnly: true }))}
+          >
+            Review incorrect
           </Button>
         </section>
       )}
@@ -229,7 +272,43 @@ export function StudyHubPage() {
             </div>
           </section>
 
-          <Disclosure summary="More options" hint="Marked cards only, archived decks">
+          {selectedCards.length > 0 && (
+            <section className="panel p-4" aria-label="Mastery of selected decks">
+              <h2 className="mb-2 text-sm font-semibold">Mastery of selected decks</h2>
+              <MasteryBar counts={masteryCounts(selectedCards)} />
+              <p className="mt-2 text-xs text-muted">From spaced-repetition reviews only.</p>
+            </section>
+          )}
+
+          <section aria-labelledby="session-options" className="panel space-y-4 p-4">
+            <h2 id="session-options" className="text-sm font-semibold">
+              Session options
+            </h2>
+            {orderable && (
+              <div>
+                <span className="field-label">Card order</span>
+                <Segmented<CardOrder>
+                  label="Card order"
+                  className="flex w-full flex-wrap sm:inline-flex sm:w-auto"
+                  value={order}
+                  onChange={setOrderChoice}
+                  options={[
+                    { value: 'original', label: effectiveMode === 'srs' ? 'By urgency' : 'Sequential' },
+                    { value: 'shuffled', label: 'Shuffled' },
+                    ...(effectiveMode === 'srs' ? [] : [{ value: 'difficult-first' as const, label: 'Hardest first' }]),
+                  ]}
+                />
+              </div>
+            )}
+            <div className="max-w-[16rem]">
+              <Input label="Session goal (optional)" type="number" inputMode="numeric" min={0} max={9999} placeholder="No goal" value={goalValue} onChange={(e) => setGoalInput(e.target.value)} />
+              <p className="field-hint">Cards to aim for. Stop whenever you like.</p>
+            </div>
+          </section>
+
+          <ScheduleExplainer />
+
+          <Disclosure summary="More options" hint="Filters and archived decks">
             <div className="space-y-4">
               <Switch
                 checked={flaggedOnly}
@@ -237,9 +316,15 @@ export function StudyHubPage() {
                 label="Only cards marked for revision"
                 description={selected.size ? `${plural(selectedFlagged, 'card')} marked in the selected decks.` : 'Mark cards while studying to build a focused set.'}
               />
+              <Switch
+                checked={missedOnly}
+                onChange={setMissedOnly}
+                label="Only incorrect answers"
+                description={selected.size ? `${plural(selectedMissed, 'card')} in the selected decks were answered incorrectly last time.` : 'Cards whose latest answer was wrong.'}
+              />
               {archivedCount > 0 && <Switch checked={showArchived} onChange={setShowArchived} label={`Show archived decks (${archivedCount})`} />}
               <p className="text-xs text-muted">
-                Card order, new cards per day and answer checking live in <Link to="/settings" className="text-accent hover:underline">Settings</Link>.
+                Defaults for card order and goal, new cards per day and answer checking live in <Link to="/settings" className="text-accent hover:underline">Settings</Link>.
               </p>
             </div>
           </Disclosure>
@@ -255,7 +340,7 @@ export function StudyHubPage() {
                 <dd className="font-medium tabular-nums">{selected.size}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-muted">{flaggedOnly ? 'Marked cards' : 'Cards'}</dt>
+                <dt className="text-muted">{filtered ? 'Matching cards' : 'Cards'}</dt>
                 <dd className="font-medium tabular-nums">{studyable}</dd>
               </div>
               <div className="flex justify-between">

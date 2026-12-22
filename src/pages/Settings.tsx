@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link, useLocation } from 'react-router-dom';
-import { AlertTriangle, Check, ChevronRight, Database, Download, HardDrive, Info, Keyboard, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Sun, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, Check, ChevronRight, Database, Download, HardDrive, Info, Keyboard, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Sun, Target, Trash2, Upload } from 'lucide-react';
 import { db, getStorageEstimate, requestPersistentStorage } from '@/db/database';
 import { deleteAllData, resetStudyStatistics } from '@/db/repo';
 import { usePreferences } from '@/state/preferences';
@@ -18,9 +18,10 @@ import { AccountSection } from '@/components/account/AccountSection';
 import { SnapshotsPanel } from '@/components/account/SnapshotsPanel';
 import { saveSnapshot } from '@/lib/backup/snapshots';
 import { useAuth } from '@/state/auth';
+import { notificationStatus, reminderAt } from '@/lib/reminders/reminders';
 
 const ACCENTS: Array<{ value: AccentColor; label: string; swatch: string }> = [
-  { value: 'foundy', label: 'DevFoundy', swatch: '#3339a9' },
+  { value: 'foundy', label: 'DevFoundy', swatch: '#b8421f' },
   { value: 'violet', label: 'Violet', swatch: '#7c3aed' },
   { value: 'indigo', label: 'Indigo', swatch: '#4f46e5' },
   { value: 'blue', label: 'Blue', swatch: '#2563eb' },
@@ -43,6 +44,83 @@ function Section({ id, title, description, icon, children }: { id: string; title
       </div>
       <div className="space-y-5 p-4 sm:p-5">{children}</div>
     </section>
+  );
+}
+
+const SESSION_GOALS = [0, 5, 10, 20, 30, 50, 100];
+
+function GoalsSection() {
+  const { prefs, update } = usePreferences();
+  const [permission, setPermission] = useState(notificationStatus);
+  const goals = SESSION_GOALS.includes(prefs.sessionGoal) ? SESSION_GOALS : [...SESSION_GOALS, prefs.sessionGoal].sort((a, b) => a - b);
+
+  const askPermission = async () => {
+    if (notificationStatus() !== 'default') return setPermission(notificationStatus());
+    setPermission(await Notification.requestPermission());
+  };
+
+  return (
+    <Section id="goals" title="Goals and reminders" icon={<Target className="h-4 w-4" />} description="All optional. Missing a day costs nothing and no cards are lost.">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input
+          label="Daily goal (cards)"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={1000}
+          value={prefs.dailyTarget}
+          hint="Progress is shown on the home screen."
+          onChange={(e) => {
+            const v = Math.max(1, Math.min(1000, Number(e.target.value) || 1));
+            void update({ dailyTarget: v });
+          }}
+        />
+        <Select label="Session goal" value={prefs.sessionGoal} onChange={(e) => update({ sessionGoal: Number(e.target.value) })} hint="Cards to aim for in one study session.">
+          {goals.map((n) => (
+            <option key={n} value={n}>
+              {n === 0 ? 'No goal' : `${n} cards`}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <Switch
+        label="Daily study reminder"
+        description="Shows a gentle note in the app when cards are waiting and you haven’t studied that day. Reminders only work while Foundy is open: they cannot fire when the app or browser is closed."
+        checked={prefs.reminderEnabled}
+        onChange={(reminderEnabled) => {
+          void update({ reminderEnabled });
+          if (reminderEnabled) void askPermission();
+        }}
+      />
+      {prefs.reminderEnabled && (
+        <div className="space-y-3">
+          <Input
+            label="Reminder time"
+            type="time"
+            defaultValue={prefs.reminderTime}
+            key={prefs.reminderTime}
+            hint="Your device’s local time."
+            onBlur={(e) => {
+              if (reminderAt(e.target.value) !== null) void update({ reminderTime: e.target.value });
+            }}
+          />
+          <p className="text-xs text-muted" role="status">
+            {permission === 'granted'
+              ? 'System notifications are allowed on this device.'
+              : permission === 'denied'
+                ? 'System notifications are blocked in your browser settings. The in-app note still appears.'
+                : permission === 'unsupported'
+                  ? 'This browser has no system notifications. The in-app note still appears.'
+                  : 'System notifications are not allowed yet. The in-app note still appears.'}
+          </p>
+          {permission === 'default' && (
+            <Button size="sm" variant="outline" onClick={askPermission}>
+              Allow notifications
+            </Button>
+          )}
+        </div>
+      )}
+    </Section>
   );
 }
 
@@ -163,29 +241,16 @@ export function SettingsPage() {
             ))}
           </div>
         </Row>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input
-            label="Daily goal (cards)"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={1000}
-            value={prefs.dailyTarget}
-            hint="Shown on the home screen."
-            onChange={(e) => {
-              const v = Math.max(1, Math.min(1000, Number(e.target.value) || 1));
-              void update({ dailyTarget: v });
-            }}
-          />
-          <Select label="Default study mode" value={prefs.defaultStudyMode} onChange={(e) => update({ defaultStudyMode: e.target.value as StudyMode })} hint="Used when you tap Study.">
-            {modes.map((m) => (
-              <option key={m} value={m}>
-                {STUDY_MODE_LABELS[m]}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <Select label="Default study mode" value={prefs.defaultStudyMode} onChange={(e) => update({ defaultStudyMode: e.target.value as StudyMode })} hint="Used when you tap Study.">
+          {modes.map((m) => (
+            <option key={m} value={m}>
+              {STUDY_MODE_LABELS[m]}
+            </option>
+          ))}
+        </Select>
       </Section>
+
+      <GoalsSection />
 
       <Section id="backup" title="Back up your cards" icon={<Database className="h-4 w-4" />} description={signedIn ? 'Your cards are backed up to your Google account. You can still download a backup file to keep yourself.' : 'Your cards live only in this browser. Clearing browser data deletes them, so download a backup now and then.'}>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -338,8 +403,12 @@ export function SettingsPage() {
             <div className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/5 p-4 text-sm">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
               <div className="min-w-0">
-                <p className="font-medium">Clearing your browser data deletes your flashcards</p>
-                <p className="mt-0.5 text-muted">Foundy has no cloud account, so “Clear site data”, private browsing, or uninstalling the browser can permanently remove everything.</p>
+                <p className="font-medium">{signedIn ? 'Clearing browser data removes this device’s copy' : 'Clearing your browser data deletes your flashcards'}</p>
+                <p className="mt-0.5 text-muted">
+                  {signedIn
+                    ? 'Synced decks can be downloaded again after signing in, but recently deleted items and safety snapshots exist only in this browser.'
+                    : 'Without a signed-in account, “Clear site data”, private browsing, or uninstalling the browser can permanently remove everything.'}
+                </p>
                 <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                   <ShieldCheck className={cn('h-3.5 w-3.5', persisted ? 'text-success' : 'text-muted')} aria-hidden />
                   {persisted ? 'Persistent storage is granted — the browser won’t evict your data automatically.' : 'Persistent storage not granted yet.'}
@@ -380,6 +449,15 @@ export function SettingsPage() {
           </div>
         </Disclosure>
       </div>
+
+      <Link to="/trash" className="panel flex min-h-11 items-center gap-3 px-5 py-4 text-sm hover:bg-subtle/60">
+        <Trash2 className="h-4 w-4 text-accent" aria-hidden />
+        <span className="flex-1">
+          <span className="block font-medium">Recently deleted</span>
+          <span className="block text-xs text-muted">Restore decks and cards you removed</span>
+        </span>
+        <ChevronRight className="h-4 w-4 text-muted" aria-hidden />
+      </Link>
 
       <Link to="/about" className="panel flex min-h-11 items-center gap-3 px-5 py-4 text-sm hover:bg-subtle/60">
         <Info className="h-4 w-4 text-accent" aria-hidden />

@@ -1,5 +1,6 @@
 import Papa from 'papaparse';
 import { parseTags, uid } from '@/lib/utils';
+import { joinAliases, splitAliases } from './aliases';
 import { computeStats, revalidate } from './validate';
 import { MAX_CARDS_PER_IMPORT, type DocumentIssue, type ParseOptions, type ParseResult, type ParsedCard } from './types';
 
@@ -87,10 +88,7 @@ export function parseCsv(input: string, options: ParseOptions & { source?: strin
       hint: get('hint'),
       explanation: get('explanation'),
       tags: parseTags(get('tags')),
-      aliases: get('aliases')
-        .split(/[|;]/)
-        .map((s) => s.trim())
-        .filter(Boolean),
+      aliases: splitAliases(get('aliases')),
       location: `Row ${rowNo}`,
       startLine: rowNo,
       endLine: rowNo,
@@ -109,10 +107,10 @@ export function parseCsv(input: string, options: ParseOptions & { source?: strin
 }
 
 export function toCsv(
-  cards: Array<{ question: string; answer: string; hint?: string; explanation?: string; tags?: string[] }>,
+  cards: Array<{ question: string; answer: string; hint?: string; explanation?: string; tags?: string[]; aliases?: string[] }>,
 ): string {
   return Papa.unparse({
-    fields: ['question', 'answer', 'hint', 'explanation', 'tags'],
-    data: cards.map((c) => [c.question, c.answer, c.hint ?? '', c.explanation ?? '', (c.tags ?? []).join(', ')]),
+    fields: ['question', 'answer', 'hint', 'explanation', 'tags', 'aliases'],
+    data: cards.map((c) => [c.question, c.answer, c.hint ?? '', c.explanation ?? '', (c.tags ?? []).join(', '), joinAliases(c.aliases ?? [])]),
   });
 }

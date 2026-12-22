@@ -16,7 +16,7 @@ import {
   type StudySession,
 } from '@/types';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.2.0';
 export const BACKUP_SCHEMA_VERSION = 1;
 
 export interface FoundyBackup {
@@ -212,6 +212,7 @@ function sanitiseDeck(x: Record<string, unknown>): Deck {
     updatedAt: isNum(x.updatedAt) ? x.updatedAt : now,
     lastStudiedAt: isNum(x.lastStudiedAt) ? x.lastStudiedAt : null,
     lastOpenedAt: isNum(x.lastOpenedAt) ? x.lastOpenedAt : null,
+    ...(isObj(x.origin) && isStr(x.origin.slug) ? { origin: x.origin as unknown as Deck['origin'] } : {}),
   };
 }
 
@@ -282,7 +283,11 @@ export async function restoreBackup(raw: unknown, strategy: RestoreStrategy, dat
     'rw',
     [database.decks, database.cards, database.folders, database.reviews, database.sessions, database.imports, database.preferences],
     async () => {
+      // Backups never carry sharing settings, so a replace must keep the ones
+      // this library already has, or published decks lose their link.
+      const shares = new Map<string, Deck['share']>();
       if (strategy === 'replace') {
+        for (const d of await database.decks.toArray()) if (d.share) shares.set(d.id, d.share);
         // Per-record deletes (not clear()) so an account workspace syncs them.
         await Promise.all([
           database.decks.toCollection().delete(),
@@ -309,7 +314,8 @@ export async function restoreBackup(raw: unknown, strategy: RestoreStrategy, dat
         const deck = sanitiseDeck(rawDeck as unknown as Record<string, unknown>);
         const id = (await existing('decks', deck.id)) ? uid() : deck.id;
         deckMap.set(deck.id, id);
-        await database.decks.put({ ...deck, id, folderId: deck.folderId ? folderMap.get(deck.folderId) ?? null : null });
+        const share = shares.has(id) ? { share: shares.get(id) } : {};
+        await database.decks.put({ ...deck, ...share, id, folderId: deck.folderId ? folderMap.get(deck.folderId) ?? null : null });
         summary.decks++;
       }
 

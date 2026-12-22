@@ -12,6 +12,7 @@ import {
   duplicateDeck,
   logReview,
   mergeDecks,
+  mergeDecksWithUndo,
   moveCardsToDeck,
   reorderCards,
   resetStudyStatistics,
@@ -114,6 +115,28 @@ describe('account workspace change capture', () => {
     await settle();
     expect((await db().cards.get(c2.id))!._dirty! & DIRTY_MAIN).toBe(DIRTY_MAIN);
     expect(await db().tombstones.get(['decks', a.id])).toBeTruthy();
+  });
+
+  it('records the deck deletion when a merge runs inside another transaction', async () => {
+    const a = await createDeck({ name: 'A' });
+    const b = await createDeck({ name: 'B' });
+    await createCard(a.id, { question: 'q', answer: 'a' });
+    await markAllClean();
+    await mergeDecksWithUndo(b.id, [a.id]);
+    await settle();
+    expect(await db().tombstones.get(['decks', a.id])).toBeTruthy();
+  });
+
+  it('leaves a shared deck record untouched when a card is deleted', async () => {
+    const deck = await createDeck({ name: 'Shared' });
+    await updateDeck(deck.id, { share: { slug: 's', visibility: 'unlisted', subject: '', publishedAt: 1 } });
+    const card = await createCard(deck.id, { question: 'q', answer: 'a' });
+    await markAllClean();
+    const before = await db().decks.get(deck.id);
+    await deleteCards([card.id]);
+    await settle();
+    // Decks sync as whole records: a bump here could overwrite a newer rename elsewhere.
+    expect(await db().decks.get(deck.id)).toEqual(before);
   });
 
   it('does not queue an upload for opening a deck', async () => {

@@ -124,16 +124,21 @@ export function ReviewCardRow({ card, selected, duplicateOfIndex, onSelect, onSa
             <div className="mt-2 grid gap-3 text-sm md:grid-cols-2">
               <div className="min-w-0">
                 <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Question</p>
-                {card.question ? <MarkdownView source={card.question} className="line-clamp-6" /> : <p className="italic text-muted">— missing —</p>}
+                {card.question && <MarkdownView source={card.question} className="line-clamp-6" />}
+                {card.questionImage && <img src={card.questionImage} alt="Question picture" className="mt-1 max-h-24 rounded-lg border border-border" />}
+                {!card.question && !card.questionImage && <p className="italic text-muted">— missing —</p>}
               </div>
               <div className="min-w-0">
                 <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Answer</p>
-                {card.answer ? <MarkdownView source={card.answer} className="line-clamp-6" /> : <p className="italic text-muted">— missing —</p>}
+                {card.answer && <MarkdownView source={card.answer} className="line-clamp-6" />}
+                {card.answerImage && <img src={card.answerImage} alt="Answer picture" className="mt-1 max-h-24 rounded-lg border border-border" />}
+                {!card.answer && !card.answerImage && <p className="italic text-muted">— missing —</p>}
               </div>
-              {(card.hint || card.explanation || card.tags.length > 0) && (
+              {(card.hint || card.explanation || card.tags.length > 0 || card.aliases.length > 0) && (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted md:col-span-2">
                   {card.hint && <span>Hint: {card.hint}</span>}
                   {card.explanation && <span>· Has explanation</span>}
+                  {card.aliases.length > 0 && <span className="min-w-0 break-words">· Also accepts: {card.aliases.join(', ')}</span>}
                   {card.tags.map((t) => (
                     <Badge key={t}>#{t}</Badge>
                   ))}

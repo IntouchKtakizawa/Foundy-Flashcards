@@ -71,6 +71,8 @@ export function parseFoundyJson(input: string, options: ParseOptions & { source?
       explanation: str(c.explanation),
       tags: Array.isArray(c.tags) ? c.tags.map(str).filter(Boolean) : parseTags(str(c.tags)),
       aliases: Array.isArray(c.aliases) ? c.aliases.map(str).filter(Boolean) : [],
+      questionImage: image(c.questionImage),
+      answerImage: image(c.answerImage),
       location: `Card ${i + 1}`,
       startLine: null,
       endLine: null,
@@ -87,6 +89,13 @@ export function parseFoundyJson(input: string, options: ParseOptions & { source?
   if (!cards.length) {
     issues.push({ code: 'no-cards-found', severity: 'error', message: 'The file contains no cards.' });
   }
+  if (rawCards.some((c) => isObject(c) && isObject(c.srs) && Number(c.srs.reps) > 0)) {
+    issues.push({
+      code: 'unrecognised-content',
+      severity: 'info',
+      message: 'Study progress in this file is not copied: imported cards start as new. Your existing cards are not changed.',
+    });
+  }
   const validated = revalidate(cards, options.existingKeys);
   return {
     cards: validated,
@@ -101,6 +110,9 @@ export function parseFoundyJson(input: string, options: ParseOptions & { source?
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+function image(v: unknown): string | null {
+  return typeof v === 'string' && v.startsWith('data:image/') ? v : null;
 }
 function str(v: unknown): string {
   if (typeof v === 'string') return v.replace(/\r\n?/g, '\n').trim();

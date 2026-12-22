@@ -40,6 +40,9 @@ export const FIREBASE_CONFIG: FirebaseWebConfig | null = (() => {
   };
 })();
 
+/** Largest inline image kept in a Firestore document when Storage is not configured. */
+export const MAX_INLINE_IMAGE_CHARS = 300_000;
+
 /** True when the build has a Firebase project configured. */
 export const CLOUD_ENABLED = FIREBASE_CONFIG !== null;
 

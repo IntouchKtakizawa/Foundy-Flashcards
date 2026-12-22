@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Copy, Eye, HelpCircle, Layers, Save, Trash2 } from 'lucide-react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Check, Copy, Eye, HelpCircle, Layers, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useCard, useDeck } from '@/state/data';
 import { usePreferences } from '@/state/preferences';
 import { useToast } from '@/state/toast';
-import { createCard, deleteCards, duplicateCard, updateCard, type CardInput } from '@/db/repo';
+import { createCard, deleteCards, duplicateCard, saveCardEdits } from '@/db/repo';
+import { workspaceKey } from '@/db/database';
 import { stripMarkdown } from '@/lib/markdown/render';
-import { cn, parseTags } from '@/lib/utils';
+import { cn, formatRelative } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Input, Textarea } from '@/components/ui/Field';
 import { ConfirmDialog } from '@/components/ui/Dialog';
@@ -14,79 +15,185 @@ import { Disclosure, EmptyState, Kbd, Segmented, Skeleton } from '@/components/u
 import { MarkdownView } from '@/components/card/MarkdownView';
 import { FlipPanel } from '@/components/study/CardFace';
 import { ImageField } from '@/components/card/ImageField';
+import { clearDraft, draftKey, EMPTY, isValid, readDraft, rebase, changedFields, toForm, toInput, toPatch, writeDraft, type Draft, type Field, type FormState } from '@/components/card/draft';
 import { DeckGlyph } from '@/components/deck/deckVisuals';
+import { RECOVERABLE, toastDeleted } from '@/components/deck/undo';
+import type { Flashcard } from '@/types';
 
-interface FormState {
-  question: string;
-  answer: string;
-  hint: string;
-  explanation: string;
-  tags: string;
-  aliases: string;
-  questionImage: string | null;
-  answerImage: string | null;
+/** `base` is what the card held when last loaded or saved; `form` is what is on screen. */
+interface Doc {
+  base: FormState;
+  form: FormState;
 }
 
-const EMPTY: FormState = { question: '', answer: '', hint: '', explanation: '', tags: '', aliases: '', questionImage: null, answerImage: null };
+const FIELD_NAMES: Record<Field, string> = { question: 'question', answer: 'answer', hint: 'hint', explanation: 'explanation', tags: 'tags', aliases: 'other accepted answers', questionImage: 'question image', answerImage: 'answer image' };
 
-function toInput(f: FormState): CardInput {
-  return {
-    question: f.question.trim(),
-    answer: f.answer.trim(),
-    hint: f.hint.trim(),
-    explanation: f.explanation.trim(),
-    tags: parseTags(f.tags),
-    aliases: f.aliases
-      .split('|')
-      .map((s) => s.trim())
-      .filter(Boolean),
-    questionImage: f.questionImage,
-    answerImage: f.answerImage,
-  };
-}
+const readStored = (c: Flashcard) => toInput(toForm(c));
 
 export function CardEditorPage() {
-  const { deckId, cardId } = useParams();
+  const { deckId = '', cardId } = useParams();
+  // One editor instance per card: text typed for one card can never be saved into another.
+  return <Editor key={`${deckId}:${cardId ?? 'new'}`} deckId={deckId} cardId={cardId} />;
+}
+
+function Editor({ deckId, cardId }: { deckId: string; cardId?: string }) {
   const isEdit = !!cardId;
   const deck = useDeck(deckId);
   const card = useCard(cardId);
   const { prefs } = usePreferences();
   const toast = useToast();
   const navigate = useNavigate();
-  const [form, setForm] = useState<FormState>(EMPTY);
-  const [loadedId, setLoadedId] = useState<string | null>(null);
+  const carriedTags = (useLocation().state as { tags?: string } | null)?.tags ?? '';
+  const [workspace] = useState(() => workspaceKey());
+  const [key] = useState(() => draftKey(workspace, deckId, cardId));
+
+  const [doc, setDoc] = useState<Doc | null>(null);
+  const docRef = useRef<Doc | null>(null);
+  const update = (next: Doc) => {
+    docRef.current = next;
+    setDoc(next);
+  };
+  const initial = useRef<FormState>(EMPTY);
+  const [pending, setPendingState] = useState<{ draft: Draft; newer: boolean } | null>(null);
+  const pendingRef = useRef(false);
+  const setPending = (p: { draft: Draft; newer: boolean } | null) => {
+    pendingRef.current = !!p;
+    setPendingState(p);
+  };
+  const [conflict, setConflictState] = useState<Field[]>([]);
+  const conflictRef = useRef(false);
+  const setConflict = (f: Field[]) => {
+    conflictRef.current = !!f.length;
+    setConflictState(f);
+  };
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [draftFailed, setDraftFailed] = useState(false);
   const [errors, setErrors] = useState<{ question?: string; answer?: string }>({});
   const [side, setSide] = useState<'question' | 'answer'>('question');
   const [saving, setSaving] = useState(false);
   const [added, setAdded] = useState<Array<{ id: string; question: string }>>([]);
   const [showHelp, setShowHelp] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // Last carried-over tags so a batch of new cards keeps the same tags.
-  const lastTags = useRef('');
+  const deleted = useRef(false);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const extrasOpen = useRef(false);
   // The live preview is open beside the form on wide screens and folded away on phones.
   const [wide] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px)').matches);
 
+  // Load once, then follow changes saved elsewhere in the fields not being edited.
   useEffect(() => {
-    if (isEdit && card && loadedId !== card.id) {
-      setForm({
-        question: card.question,
-        answer: card.answer,
-        hint: card.hint,
-        explanation: card.explanation,
-        tags: card.tags.join(', '),
-        aliases: card.aliases.join(' | '),
-        questionImage: card.questionImage,
-        answerImage: card.answerImage,
-      });
-      setLoadedId(card.id);
+    if (isEdit && !card) return;
+    const current = docRef.current;
+    if (!current) {
+      const stored = card ? toForm(card) : { ...EMPTY, tags: carriedTags };
+      initial.current = { ...stored };
+      update({ base: stored, form: stored });
+      setPending(readDraft(key, stored));
+    } else if (card && !pendingRef.current) {
+      const next = rebase(current.base, current.form, toForm(card));
+      // "Revert edits" must never bring back text that was since replaced elsewhere.
+      for (const k of changedFields(current.base, next.base)) Object.assign(initial.current, { [k]: next.base[k] });
+      initial.current = { ...initial.current };
+      update(next);
     }
-  }, [isEdit, card, loadedId]);
+  }, [card]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Save changed fields of an existing card. Saves run one at a time. */
+  const persist = (): Promise<'saved' | 'invalid' | 'conflict' | 'missing' | 'failed'> => {
+    const run = async () => {
+      const d = docRef.current;
+      if (!d || !cardId || deleted.current) return 'missing' as const;
+      // The account changed under the editor: never write into the other library.
+      // The draft stays and is offered again in the original one.
+      if (workspaceKey() !== workspace) return 'failed' as const;
+      if (pendingRef.current || conflictRef.current) return 'conflict' as const;
+      if (!isValid(d.form)) return 'invalid' as const;
+      const changed = changedFields(d.base, d.form);
+      if (!changed.length) return 'saved' as const;
+      try {
+        const result = await saveCardEdits(cardId, toInput(d.base), toPatch(d.base, d.form), readStored);
+        if (result.status === 'conflict') {
+          setConflict(result.fields);
+          return 'conflict' as const;
+        }
+        if (result.status === 'missing') return 'missing' as const;
+        const latest = docRef.current!;
+        const written = Object.fromEntries(changed.map((k) => [k, d.form[k]]));
+        const next = { base: { ...latest.base, ...written }, form: latest.form };
+        update(next);
+        writeDraft(key, next.base, next.form);
+        setSaveFailed(false);
+        return 'saved' as const;
+      } catch (e) {
+        setSaveFailed(true);
+        toast.error('Could not save the card', (e as Error).message);
+        return 'failed' as const;
+      }
+    };
+    const result = queue.current.then(run);
+    queue.current = result;
+    return result;
+  };
+  const persistRef = useRef(persist);
+  persistRef.current = persist;
+
+  // Autosave shortly after typing stops, when the tab is hidden, and on leaving.
+  useEffect(() => {
+    if (!isEdit || !doc || pending || conflict.length || !changedFields(doc.base, doc.form).length) return;
+    const t = window.setTimeout(() => void persistRef.current(), 900);
+    return () => window.clearTimeout(t);
+  }, [isEdit, doc, pending, conflict]);
+  useEffect(() => {
+    if (!isEdit) return;
+    const flush = () => {
+      if (document.visibilityState === 'hidden') void persistRef.current();
+    };
+    document.addEventListener('visibilitychange', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', flush);
+      void persistRef.current();
+    };
+  }, [isEdit]);
+
+  // Images are too large for drafts, so warn before closing a new card that has one.
+  const unsavedImage = !isEdit && !!(doc?.form.questionImage || doc?.form.answerImage);
+  useEffect(() => {
+    if (!unsavedImage) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsavedImage]);
+
+  const form = doc?.form ?? EMPTY;
+
+  const apply = (next: Doc) => {
+    update(next);
+    setDraftFailed(!writeDraft(key, next.base, next.form));
+  };
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => {
-    setForm((f) => ({ ...f, [k]: v }));
-    if (k === 'question' || k === 'answer') setErrors((e) => ({ ...e, [k]: undefined }));
+    const d = docRef.current;
+    if (!d) return;
+    apply({ base: d.base, form: { ...d.form, [k]: v } });
+    if (k === 'question' || k === 'answer' || k === 'questionImage' || k === 'answerImage') setErrors({});
+  };
+
+  const restoreDraft = () => {
+    const d = docRef.current;
+    if (!d || !pending) return;
+    const next = { base: d.base, form: { ...d.form, ...pending.draft.values } };
+    setPending(null);
+    apply(next);
+  };
+
+  const resolveConflict = (keep: 'mine' | 'saved') => {
+    const d = docRef.current;
+    if (!d || !card) return;
+    const stored = toForm(card);
+    const theirs = Object.fromEntries(conflict.map((k) => [k, stored[k]]));
+    setConflict([]);
+    initial.current = { ...initial.current, ...theirs };
+    apply({ base: { ...d.base, ...theirs }, form: keep === 'saved' ? { ...d.form, ...theirs } : d.form });
   };
 
   const validate = () => {
@@ -100,23 +207,24 @@ export function CardEditorPage() {
   };
 
   const save = async (another: boolean) => {
-    if (!deckId || saving || !validate()) return;
+    if (!deckId || saving || pending || !docRef.current || !validate()) return;
     setSaving(true);
     try {
-      const input = toInput(form);
-      if (isEdit && cardId) {
-        await updateCard(cardId, input);
+      if (isEdit) {
+        const result = await persist();
+        if (result === 'conflict') document.getElementById('card-conflict')?.scrollIntoView({ block: 'center' });
+        if (result !== 'saved') return;
         toast.success('Card saved');
-        if (another) {
-          navigate(`/decks/${deckId}/cards/new`);
-          setForm({ ...EMPTY, tags: form.tags });
-        } else navigate(`/decks/${deckId}?card=${cardId}`);
+        if (another) navigate(`/decks/${deckId}/cards/new`, { state: { tags: docRef.current.form.tags } });
+        else navigate(`/decks/${deckId}?card=${cardId}`);
       } else {
-        const created = await createCard(deckId, input);
+        const sent = docRef.current.form;
+        const created = await createCard(deckId, toInput(sent));
+        clearDraft(key);
+        const blank = { ...EMPTY, tags: sent.tags };
+        update({ base: blank, form: blank });
         if (another) {
-          lastTags.current = form.tags;
           setAdded((a) => [{ id: created.id, question: stripMarkdown(created.question) || '(image)' }, ...a].slice(0, 8));
-          setForm({ ...EMPTY, tags: lastTags.current });
           setSide('question');
           toast.success('Card added', 'Ready for the next one.');
           questionRef.current?.focus();
@@ -149,7 +257,7 @@ export function CardEditorPage() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (deck === undefined || (isEdit && card === undefined)) {
+  if (deck === undefined || (isEdit && card === undefined) || (deck && card !== null && !doc)) {
     return (
       <div className="grid gap-6 lg:grid-cols-2" aria-busy="true" aria-label="Loading editor">
         <Skeleton className="h-[480px]" />
@@ -160,6 +268,24 @@ export function CardEditorPage() {
   if (deck === null || (isEdit && card === null)) {
     return <EmptyState icon={<Layers className="h-5 w-5" />} title={deck === null ? 'Deck not found' : 'Card not found'} description="It may have been deleted." action={<Button onClick={() => navigate('/decks')}>Back to decks</Button>} />;
   }
+
+  const unsaved = !!doc && changedFields(doc.base, doc.form).length > 0;
+  const revertable = isEdit && !!doc && changedFields(initial.current, doc.form).length > 0;
+  const status = !isEdit
+    ? draftFailed
+      ? 'This draft could not be stored on this device. Save the card to keep it.'
+      : unsaved
+        ? 'Draft kept on this device until you save.'
+        : ''
+    : conflict.length
+      ? 'Not saved: changed elsewhere'
+      : !isValid(form)
+        ? 'Not saved: needs a question and an answer'
+        : saveFailed
+          ? 'Not saved'
+          : unsaved
+            ? 'Saving…'
+            : 'All changes saved';
 
   // "More fields" opens automatically once the card uses any optional field, and stays open after that.
   if (form.hint || form.explanation || form.tags || form.aliases || form.questionImage || form.answerImage) extrasOpen.current = true;
@@ -176,13 +302,18 @@ export function CardEditorPage() {
           <DeckGlyph icon={deck.icon} color={deck.color} />
           <div className="min-w-0">
             <h1 className="text-xl font-semibold">{isEdit ? 'Edit card' : 'Add a card'}</h1>
-            <p className="text-sm text-muted">Write a question and its answer.</p>
+            <p className="min-h-5 text-sm text-muted" role="status">{status}</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="ghost" size="sm" icon={<HelpCircle className="h-3.5 w-3.5" />} onClick={() => setShowHelp((v) => !v)} aria-expanded={showHelp}>
             Formatting help
           </Button>
+          {revertable && (
+            <Button variant="ghost" size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => apply({ base: docRef.current!.base, form: initial.current })}>
+              Revert edits
+            </Button>
+          )}
           {isEdit && cardId && (
             <>
               <Button
@@ -190,11 +321,11 @@ export function CardEditorPage() {
                 size="sm"
                 icon={<Copy className="h-3.5 w-3.5" />}
                 onClick={async () => {
+                  if (!validate() || (await persist()) !== 'saved') return;
                   const copy = await duplicateCard(cardId);
                   if (copy) {
-                    toast.success('Card duplicated');
+                    toast.success('Card duplicated', 'You are now editing the copy.');
                     navigate(`/decks/${deck.id}/cards/${copy.id}`);
-                    setLoadedId(null);
                   }
                 }}
               >
@@ -229,6 +360,57 @@ export function CardEditorPage() {
         </div>
       )}
 
+      {pending && (
+        <div className="mb-5 rounded-xl border border-accent/40 bg-accent-soft p-4" role="alertdialog" aria-labelledby="draft-title">
+          <h2 id="draft-title" className="text-sm font-semibold">You have unsaved text from {formatRelative(pending.draft.at).toLowerCase()}</h2>
+          <p className="mt-1 text-sm text-muted">
+            {pending.newer ? 'The saved card changed after this text was written. Restoring replaces the newer text in these fields.' : 'Restore it, or keep the card as it is.'}
+          </p>
+          <dl className="mt-2 space-y-1 text-sm">
+            {Object.entries(pending.draft.values).map(([k, v]) => (
+              <div key={k} className="flex min-w-0 gap-2">
+                <dt className="shrink-0 font-medium first-letter:uppercase">{FIELD_NAMES[k as Field]}:</dt>
+                <dd className="min-w-0 truncate text-muted">{String(v) || '(empty)'}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" onClick={restoreDraft}>Restore text</Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                clearDraft(key);
+                setPending(null);
+              }}
+            >
+              Discard it
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {conflict.length > 0 && card && (
+        <div id="card-conflict" className="mb-5 scroll-mt-20 rounded-xl border border-warning/40 bg-warning/10 p-4" role="alert">
+          <h2 className="text-sm font-semibold">This card was changed somewhere else</h2>
+          <p className="mt-1 text-sm text-muted">
+            Another tab or device saved a different {conflict.map((k) => FIELD_NAMES[k]).join(', ')}. Nothing has been overwritten.
+          </p>
+          <dl className="mt-2 space-y-1 text-sm">
+            {conflict.map((k) => (
+              <div key={k} className="flex min-w-0 gap-2">
+                <dt className="shrink-0 font-medium first-letter:uppercase">Saved {FIELD_NAMES[k]}:</dt>
+                <dd className="min-w-0 truncate text-muted">{k.endsWith('Image') ? 'a different image' : toForm(card)[k] || '(empty)'}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => resolveConflict('mine')}>Keep my version</Button>
+            <Button size="sm" variant="outline" onClick={() => resolveConflict('saved')}>Use saved version</Button>
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
         <form
           className="panel min-w-0 space-y-4 p-4 sm:p-5"
@@ -239,6 +421,7 @@ export function CardEditorPage() {
           }}
           aria-label={isEdit ? 'Edit card' : 'New card'}
         >
+          <fieldset disabled={!!pending} className="min-w-0 space-y-4 disabled:opacity-60">
           <Textarea
             ref={questionRef}
             id="card-question"
@@ -283,27 +466,28 @@ export function CardEditorPage() {
               </div>
             </div>
           </Disclosure>
+          </fieldset>
           {/* On phones the save buttons stick above the bottom navigation so they're always in thumb reach. */}
           <div className="-mx-4 flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 max-md:sticky max-md:bottom-[calc(4rem+env(safe-area-inset-bottom))] max-md:z-20 sm:-mx-5 sm:flex-row sm:items-center sm:justify-between sm:px-5 md:pb-0">
             <p className="hidden text-xs text-muted lg:block">
-              <Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd> {isEdit ? 'save' : 'save & add another'} · <Kbd>Ctrl</Kbd> + <Kbd>P</Kbd> flip preview
+              <Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd> {isEdit ? 'done' : 'save & add another'} · <Kbd>Ctrl</Kbd> + <Kbd>P</Kbd> flip preview
             </p>
             <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex">
               {isEdit ? (
                 <>
-                  <Button variant="outline" onClick={() => save(true)} loading={saving}>
+                  <Button variant="outline" onClick={() => save(true)} loading={saving} disabled={!!pending}>
                     Save & new
                   </Button>
-                  <Button type="submit" icon={<Save className="h-4 w-4" />} loading={saving}>
-                    Save
+                  <Button type="submit" icon={<Save className="h-4 w-4" />} loading={saving} disabled={!!pending}>
+                    Done
                   </Button>
                 </>
               ) : (
                 <>
-                  <Button variant="outline" onClick={() => save(false)} loading={saving}>
+                  <Button variant="outline" onClick={() => save(false)} loading={saving} disabled={!!pending}>
                     Save & close
                   </Button>
-                  <Button type="submit" icon={<Check className="h-4 w-4" />} loading={saving}>
+                  <Button type="submit" icon={<Check className="h-4 w-4" />} loading={saving} disabled={!!pending}>
                     <span className="sm:hidden">Save & next</span>
                     <span className="hidden sm:inline">Save & add another</span>
                   </Button>
@@ -376,12 +560,21 @@ export function CardEditorPage() {
         destructive
         title="Delete card?"
         confirmLabel="Delete"
-        description="This card and its study history will be permanently removed."
+        description={<>This card and its study history will be removed. {RECOVERABLE}</>}
         onConfirm={async () => {
           if (!cardId) return;
-          await deleteCards([cardId]);
-          toast.success('Card deleted');
-          navigate(`/decks/${deck.id}`);
+          // Let an in-flight save finish so the recoverable copy is current.
+          await persist();
+          deleted.current = true;
+          try {
+            const trashId = await deleteCards([cardId]);
+            clearDraft(key);
+            toastDeleted(toast, 'Card deleted', trashId);
+            navigate(`/decks/${deck.id}`);
+          } catch (e) {
+            deleted.current = false;
+            toast.error('Could not delete the card', (e as Error).message);
+          }
         }}
       />
     </div>

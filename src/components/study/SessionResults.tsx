@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CheckCircle2, Clock, Flag, House, RotateCcw, Target, Trophy, XCircle } from 'lucide-react';
+import { Check, CheckCircle2, Clock, Flag, House, RotateCcw, Target, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Progress, Stat } from '@/components/ui/misc';
+import { Stat } from '@/components/ui/misc';
+import { masteryCounts } from '@/lib/srs/present';
+import { goalStatus } from '@/lib/study/session';
+import { MasteryBar } from './Mastery';
 import { db } from '@/db/database';
 import { useStudyWriter } from './StudyPersistence';
-import { summariseCards } from '@/lib/analytics/stats';
 import { stripMarkdown } from '@/lib/markdown/render';
 import { studyHref } from '@/lib/study/links';
 import { cn, formatDuration, pct } from '@/lib/utils';
@@ -19,21 +21,23 @@ interface Props {
   deckIds: string[];
   mode: StudyMode;
   onRestart: () => void;
+  /** Session goal in cards; 0 = none. */
+  goal?: number;
 }
 
-export function SessionResults({ result, durationMs, deckIds, mode, onRestart }: Props) {
+export function SessionResults({ result, durationMs, deckIds, mode, onRestart, goal = 0 }: Props) {
   const { setCardFlag } = useStudyWriter();
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus(), []);
   const deckCards = useLiveQuery(() => db.cards.where('deckId').anyOf(deckIds).toArray(), [deckIds.join(',')]);
-  const summary = useMemo(() => (deckCards ? summariseCards(deckCards) : null), [deckCards]);
+  const counts = useMemo(() => (deckCards ? masteryCounts(deckCards) : null), [deckCards]);
   const byId = useMemo(() => new Map((deckCards ?? []).map((c) => [c.id, c])), [deckCards]);
   const missed = result.missedCardIds.map((id) => byId.get(id)).filter((c): c is NonNullable<typeof c> => !!c);
   const answered = result.correct + result.incorrect;
   const accuracy = answered ? pct(result.correct, answered) : null;
 
-  const headline =
-    result.total === 0 ? 'Session ended' : accuracy === null ? 'Nice work!' : accuracy >= 90 ? 'Excellent work!' : accuracy >= 70 ? 'Good progress!' : 'Keep going — practice pays off.';
+  const headline = result.total === 0 ? 'Session ended' : 'Session complete';
+  const goalInfo = goalStatus(result.total, goal);
 
   const linkBtn = 'inline-flex h-10 coarse:h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors';
 
@@ -41,13 +45,16 @@ export function SessionResults({ result, durationMs, deckIds, mode, onRestart }:
     <div className="mx-auto max-w-3xl">
       <div className="mb-6 flex items-start gap-3">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-          <Trophy className="h-5 w-5" aria-hidden />
+          <Check className="h-5 w-5" aria-hidden />
         </span>
         <div>
           <h1 className="text-xl font-semibold" tabIndex={-1} ref={headingRef}>
             {headline}
           </h1>
-          <p className="mt-0.5 text-sm text-muted">{STUDY_MODE_LABELS[mode]} session complete.</p>
+          <p className="mt-0.5 text-sm text-muted">
+            {STUDY_MODE_LABELS[mode]}
+            {goalInfo && (goalInfo.reached ? ` · ${goalInfo.label}` : ` · ${result.total} of your ${goal}-card goal`)}
+          </p>
         </div>
       </div>
 
@@ -62,21 +69,14 @@ export function SessionResults({ result, durationMs, deckIds, mode, onRestart }:
       {result.details && <div className="panel mt-4 p-4 sm:p-5">{result.details}</div>}
 
       <div className="panel mt-4 p-4 sm:p-5">
-        <div className="mb-2 flex items-center justify-between text-sm">
-          <span className="font-semibold">Deck mastery</span>
-          <span className="tabular-nums text-muted">{summary ? `${summary.masteryPct}% mastered · ${summary.progressPct}% studied` : '…'}</span>
-        </div>
-        <Progress value={summary?.masteryPct ?? 0} label="Deck mastery" tone="success" />
-        <p className="mt-2 text-xs text-muted">
-          {summary
-            ? `${summary.mastered} of ${summary.total} cards are mastered (memory stability of 21+ days in spaced repetition). ${summary.due} due for review.`
-            : 'Loading…'}
-        </p>
+        <h2 className="mb-3 text-sm font-semibold">Deck mastery</h2>
+        {counts ? <MasteryBar counts={counts} /> : <p className="text-sm text-muted">Loading…</p>}
+        <p className="mt-2 text-xs text-muted">Based on spaced-repetition reviews only. "Mastered" means an estimated memory stability of at least 21 days.</p>
       </div>
 
       <div className="panel mt-4 p-4 sm:p-5">
         <h2 className="mb-3 text-sm font-semibold">
-          Needs more revision <span className="font-normal text-muted">({missed.length})</span>
+          Incorrect this session <span className="font-normal text-muted">({missed.length})</span>
         </h2>
         {missed.length === 0 ? (
           <p className="text-sm text-muted">{result.total ? 'Nothing missed this time.' : 'No cards were answered.'}</p>
@@ -110,13 +110,9 @@ export function SessionResults({ result, durationMs, deckIds, mode, onRestart }:
         </Link>
         {missed.length > 0 ? (
           <Link to={studyHref({ deckIds, mode: 'classic', cardIds: missed.map((c) => c.id) })} className={cn(linkBtn, 'bg-accent-soft text-accent hover:bg-accent/15')}>
-            Revise incorrect cards ({missed.length})
+            Review incorrect ({missed.length})
           </Link>
-        ) : (
-          <Button variant="soft" disabled>
-            Revise incorrect cards
-          </Button>
-        )}
+        ) : null}
         <Button icon={<RotateCcw className="h-4 w-4" />} onClick={onRestart}>
           Restart
         </Button>

@@ -2,6 +2,27 @@
 
 All notable changes to Foundy Flashcards are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] — study experience upgrade
+
+No database version, index, Firestore rule or document-shape changes. Existing decks, cards, progress and settings are read as they are; upgrade and rollback were checked against synthetic data.
+
+### Added
+- Recently deleted: deleted decks and cards can be restored for 30 days on the device that deleted them, with an Undo on deletion.
+- Study: order choice (sequential, shuffled, hardest first), optional session goal, review of incorrect answers, and an explanation of how review dates are chosen.
+- Review calendar (past answers and scheduled reviews) and optional study reminders that work only while the app is open.
+- Library: bulk card editing, local drafts in the card editor.
+- Import: more robust `QUESTION:` / `ANSWER:` parsing and round-trip export, preview and duplicate handling.
+
+### Changed
+- Redesigned dashboard, library, editor and study screens with DevFoundy orange as the default accent.
+
+### Fixed
+- A card image too large to sync (Cloud Storage off) could be erased when another device edited the card.
+- A review on another device could cancel a pending card deletion.
+- Edits could be lost against a device with a faster clock; a restored card could be deleted again by sync.
+- Sign-out could report everything saved when sync had never started.
+- A "replace" backup restore dropped the share link of published decks.
+
 ## [Unreleased] — cloud platform
 - Production Firebase project `foundyflashcards` activated: Google sign-in, cloud sync, sharing and Explore are enabled in the live build via GitHub Actions repository variables (Spark plan, no Analytics, Cloud Storage left off). Firestore rules and indexes deployed.
 

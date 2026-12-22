@@ -8,16 +8,16 @@ export function duplicateKey(question: string, answer: string): string {
 }
 
 /** Validate a single card's fields. Pure — safe to call after every edit. */
-export function validateFields(card: Pick<ParsedCard, 'question' | 'answer' | 'hint' | 'explanation' | 'hasQuestionField' | 'hasAnswerField'>): CardIssue[] {
+export function validateFields(card: Pick<ParsedCard, 'question' | 'answer' | 'hint' | 'explanation' | 'hasQuestionField' | 'hasAnswerField' | 'questionImage' | 'answerImage'>): CardIssue[] {
   const errors: CardIssue[] = [];
   if (!card.hasQuestionField) {
     errors.push({ code: 'missing-question', message: 'Answer has no matching QUESTION.' });
-  } else if (!card.question.trim()) {
+  } else if (!card.question.trim() && !card.questionImage) {
     errors.push({ code: 'empty-question', message: 'Question is empty.' });
   }
   if (!card.hasAnswerField) {
     errors.push({ code: 'missing-answer', message: 'Question has no ANSWER.' });
-  } else if (!card.answer.trim()) {
+  } else if (!card.answer.trim() && !card.answerImage) {
     errors.push({ code: 'empty-answer', message: 'Answer is empty.' });
   }
   for (const [name, value] of [
@@ -50,18 +50,29 @@ export function revalidate(cards: ParsedCard[], existingKeys?: Set<string>): Par
     let duplicateOf: string | null = null;
     if (status === 'valid') {
       const key = duplicateKey(card.question, card.answer);
+      // Picture cards with the same text are different cards within one file.
+      const batchKey = `${key}\u241F${card.questionImage ?? ''}\u241F${card.answerImage ?? ''}`;
       if (existingKeys?.has(key)) {
         status = 'duplicate';
         duplicateOf = 'existing';
-      } else if (firstByKey.has(key)) {
+      } else if (firstByKey.has(batchKey)) {
         status = 'duplicate';
-        duplicateOf = firstByKey.get(key)!;
+        duplicateOf = firstByKey.get(batchKey)!;
       } else {
-        firstByKey.set(key, card.id);
+        firstByKey.set(batchKey, card.id);
       }
     }
     return { ...card, errors, status, duplicateOf };
   });
+}
+
+/**
+ * Last check before saving: the destination deck may have gained cards since
+ * the preview (sync, another tab). Drop cards that are now duplicates, but keep
+ * the ones the user saw marked "already in this deck" and ticked on purpose.
+ */
+export function cardsToWrite(cards: ParsedCard[], deckKeys: Set<string>): ParsedCard[] {
+  return cards.filter((c) => c.duplicateOf === 'existing' || !deckKeys.has(duplicateKey(c.question, c.answer)));
 }
 
 export function computeStats(cards: ParsedCard[]): ParseStats {

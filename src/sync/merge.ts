@@ -137,7 +137,7 @@ function comparable(table: SyncedTable, rec: Rec): Rec {
 }
 
 /** Merge a remote main record (or card content) into the local record. */
-export function decideMain(table: SyncedTable, local: Rec | undefined, remote: RemoteRecord): Decision {
+export function decideMain(table: SyncedTable, local: Rec | undefined, remote: RemoteRecord, keepsLocalOnly?: (value: unknown) => boolean): Decision {
   if (!local) {
     if (remote.deleted || !remote.data) return { type: 'noop' };
     const record = normalise(table, remote.data);
@@ -171,11 +171,14 @@ export function decideMain(table: SyncedTable, local: Rec | undefined, remote: R
   }
 
   // Remote is newer.
-  const lost = localDirty && (remote.deleted || !remote.data || !deepEqual(comparable(table, local), comparable(table, normalise(table, remote.data))));
-  const conflict = lost ? local : null;
-  if (remote.deleted || !remote.data) return { type: 'delete', conflict };
+  if (remote.deleted || !remote.data) return { type: 'delete', conflict: localDirty ? local : null };
 
   const record = normalise(table, remote.data);
+  if (table === 'cards') {
+    // A null for an image the cloud could never hold is not a removal.
+    for (const f of ['questionImage', 'answerImage']) if (record[f] === null && keepsLocalOnly?.(local[f])) record[f] = local[f];
+  }
+  const conflict = localDirty && !deepEqual(comparable(table, local), comparable(table, record)) ? local : null;
   record._lm = remote.lm;
   record._dirty = ((local._dirty as number) | 0) & ~DIRTY_MAIN;
   if (table === 'cards') {
