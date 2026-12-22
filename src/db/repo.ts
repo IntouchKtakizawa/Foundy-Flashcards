@@ -217,12 +217,14 @@ export async function duplicateCard(id: string): Promise<Flashcard | null> {
 
 export async function deleteCards(ids: string[]): Promise<string | null> {
   let trashId: string | null = null;
-  await db.transaction('rw', db.cards, db.reviews, db.meta, async () => {
+  await db.transaction('rw', db.cards, db.reviews, db.meta, db.decks, async () => {
     const cards = (await db.cards.bulkGet(ids)).filter((c): c is Flashcard => !!c);
     if (cards.length) {
       const reviews = await db.reviews.where('cardId').anyOf(ids).toArray();
       const label = cards.length === 1 ? cards[0].question.slice(0, 80) : `${cards.length} cards`;
       trashId = await addToTrash({ kind: 'cards', label, decks: [], cards, reviews });
+      // A shared deck must show that it changed since it was last published.
+      for (const deckId of new Set(cards.map((c) => c.deckId))) await db.decks.update(deckId, { updatedAt: Date.now() });
     }
     await db.cards.bulkDelete(ids);
     await db.reviews.where('cardId').anyOf(ids).delete();

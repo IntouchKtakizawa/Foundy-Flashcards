@@ -213,6 +213,13 @@ export function workspaceKey(): string {
 export async function deleteAccountCache(uid: string): Promise<void> {
   if (uid === activeUid) throw new Error('Switch away from this account before deleting its local cache.');
   await Dexie.delete(accountDbName(uid));
+  // Unsaved editor drafts hold the account's card text, so they go with it.
+  try {
+    const prefix = `foundy:draft:${accountDbName(uid)}:`;
+    for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 /** Open the guest workspace read-only alongside an account workspace (migration). */
