@@ -2,7 +2,7 @@ import type { Table } from 'dexie';
 import type { FoundyDB } from '@/db/database';
 import { uid } from '@/lib/utils';
 import { COLLECTION_TO_TABLE, TABLE_TO_COLLECTION, conflictLabel, decideMain, decideProgress, keyOf, toRemote, type Decision } from './merge';
-import { observeLm, onLocalChange, runSystemTx } from './tracking';
+import { latestLm, observeLm, onLocalChange, runSystemTx } from './tracking';
 import {
   COLLECTIONS,
   DIRTY_MAIN,
@@ -115,6 +115,8 @@ export class SyncEngine {
   async start(): Promise<void> {
     if (!this.stopped) return;
     this.stopped = false;
+    // A restored record has no stored time, so the next change must still outrank what was seen before a reload.
+    observeLm((await this.getState<number>('clock')) as number);
     const initialDone = await this.getState<boolean>('initialLoadDone');
     const lastSyncedAt = (await this.getState<number>('lastSyncedAt')) ?? null;
     this.setStatus({ initialLoad: !initialDone, lastSyncedAt });
@@ -203,6 +205,7 @@ export class SyncEngine {
       await this.pushAll();
       const now = Date.now();
       await this.setState('lastSyncedAt', now);
+      await this.setState('clock', latestLm());
       this.failures = 0;
       await this.refreshPending();
       const refusedMsg = this.refused

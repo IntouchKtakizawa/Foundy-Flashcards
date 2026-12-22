@@ -44,6 +44,16 @@ function observeRecord(obj: Record<string, unknown> | undefined): void {
   observeLm(obj?._lmP as number);
 }
 
+/** The newest time produced or observed, so it can be remembered across reloads. */
+export function latestLm(): number {
+  return lastLm;
+}
+
+/** Forget what this session has seen, as a page reload does (tests). */
+export function resetClock(): void {
+  lastLm = 0;
+}
+
 /* --------------------------- system transactions -------------------------- */
 
 const systemTxs = new WeakSet<object>();

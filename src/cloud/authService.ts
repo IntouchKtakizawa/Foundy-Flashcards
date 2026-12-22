@@ -80,7 +80,12 @@ export async function signInWithGoogle(): Promise<void> {
     const code = (e as { code?: string }).code ?? '';
     if (code === 'auth/operation-not-supported-in-environment' || (code === 'auth/popup-blocked' && sameSiteAuth())) {
       rememberRedirect(true);
-      await signInWithRedirect(auth, provider());
+      try {
+        await signInWithRedirect(auth, provider());
+      } catch (redirectError) {
+        rememberRedirect(false);
+        throw redirectError;
+      }
       return;
     }
     throw e;
@@ -90,8 +95,10 @@ export async function signInWithGoogle(): Promise<void> {
 /** Surface errors from a redirect sign-in that completed on page load. */
 export async function completeRedirect(): Promise<void> {
   const { auth } = getFirebase();
+  // Cleared before waiting, so a failed result cannot show a stale error on the next visit.
+  const expected = rememberRedirect(false);
   const result = await getRedirectResult(auth);
-  if (rememberRedirect(false) && !result?.user && !auth.currentUser) {
+  if (expected && !result?.user && !auth.currentUser) {
     throw Object.assign(new Error('Redirect sign-in did not complete.'), { code: 'foundy/redirect-incomplete' });
   }
 }

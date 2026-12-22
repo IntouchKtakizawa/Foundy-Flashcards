@@ -8,8 +8,9 @@ import type { Deck, Flashcard } from '@/types';
 import { SyncEngine } from './engine';
 import { MemoryRemote } from './memoryRemote';
 import { pendingChanges } from './pending';
-import { runSystemTx } from './tracking';
-import type { CollectionName, PushResult, RemoteRecord, RemoteStore } from './types';
+import { resetClock, runSystemTx } from './tracking';
+import { describeSync } from '@/components/account/SyncIndicator';
+import { COLLECTIONS, type CollectionName, type PushResult, type RemoteRecord, type RemoteStore } from './types';
 
 let n = 0;
 const open: FoundyDB[] = [];
@@ -247,6 +248,36 @@ describe('restore from Recently deleted, across devices', () => {
     await expectRestored(t);
   });
 
+  it('after a reload, even if the deletion carried a fast clock time', async () => {
+    const remote = new MemoryRemote();
+    await switchWorkspace(`restore-clock-${++n}-${Math.random()}`);
+    const d = await createDeck({ name: 'D' });
+    const c = await createCard(d.id, { question: 'q', answer: 'a' });
+    const first = engineFor(activeDb, remote);
+    await first.syncNow();
+    // A device with a fast clock wrote the newest version of this card.
+    const future = Date.now() + 3_600_000;
+    const stored = remote.get('cards', c.id)!;
+    await remote.push('cards', [{ ...stored, lm: future }]);
+    await first.syncNow();
+    const trashId = (await deleteCards([c.id]))!;
+    await tick();
+    await first.syncNow();
+    first.stop();
+    // Later than the pull overlap: the next session never downloads the deletion again.
+    for (const c of COLLECTIONS) await activeDb.syncState.put({ key: `cursor:${c}`, value: Number.MAX_SAFE_INTEGER });
+
+    resetClock();
+    const second = engineFor(activeDb, remote);
+    await second.start();
+    await second.syncNow();
+    await restoreTrash(trashId);
+    await second.syncNow();
+    expect(await activeDb.cards.get(c.id)).toMatchObject({ question: 'q' });
+    expect(remote.get('cards', c.id)!.deleted).toBe(false);
+    await switchWorkspace(null);
+  });
+
   it('single cards, after the deletion uploaded', async () => {
     const t = await setup();
     const trashId = (await deleteCards([t.c.id]))!;
@@ -256,5 +287,18 @@ describe('restore from Recently deleted, across devices', () => {
     await restoreTrash(trashId);
     await t.a.engine.syncNow();
     await expectRestored(t);
+  });
+});
+
+describe('sync status wording', () => {
+  const status = { phase: 'offline' as const, pending: 0, lastSyncedAt: null, error: null, initialLoad: false };
+  it('does not claim everything is saved while the library is still downloading', () => {
+    expect(describeSync({ ...status, initialLoad: true }, false).detail).toMatch(/not finished downloading/);
+  });
+  it('counts changes waiting offline', () => {
+    expect(describeSync({ ...status, pending: 2 }, false).detail).toContain('2 changes');
+  });
+  it('shows the error', () => {
+    expect(describeSync({ ...status, phase: 'error', error: 'Nope' }, true)).toMatchObject({ label: 'Sync problem', detail: 'Nope' });
   });
 });
