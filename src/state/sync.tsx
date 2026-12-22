@@ -24,6 +24,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const { user, status: authStatus } = useAuth();
   const [status, setStatus] = useState<SyncStatus>(DISABLED);
   const engineRef = useRef<SyncEngine | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const uid = authStatus === 'signedIn' ? user?.uid ?? null : null;
   const active = !!uid && db.syncEnabled && getActiveAccount() === uid;
 
@@ -42,16 +43,28 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         engineRef.current = engine;
         return engine.start();
       })
-      .catch((e) => !cancelled && setStatus({ ...DISABLED, phase: 'error', error: e instanceof Error ? e.message : 'Sync could not start.' }));
+      .catch((e) => {
+        if (cancelled) return;
+        engine?.stop();
+        engine = null;
+        engineRef.current = null;
+        console.warn('Sync could not start', e);
+        setStatus({ ...DISABLED, phase: 'error', error: 'Sync could not start. Your work is saved on this device. Check your connection and retry.' });
+        window.addEventListener('online', restart, { once: true });
+      });
+    const restart = () => setAttempt((a) => a + 1);
     return () => {
       cancelled = true;
+      window.removeEventListener('online', restart);
       engine?.stop();
       engineRef.current = null;
     };
-  }, [active, uid]);
+  }, [active, uid, attempt]);
 
   const syncNow = useCallback(async () => {
-    await engineRef.current?.syncNow();
+    // No engine means it never started: try again from the beginning.
+    if (engineRef.current) await engineRef.current.syncNow();
+    else setAttempt((a) => a + 1);
   }, []);
 
   const value = useMemo(() => ({ status, active, syncNow }), [status, active, syncNow]);

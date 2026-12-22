@@ -209,6 +209,7 @@ export function ExplorePage() {
   const [next, setNext] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState<PublicDeck | null>(null);
   const requestId = useRef(0);
@@ -246,6 +247,7 @@ export function ExplorePage() {
     const id = ++requestId.current;
     setDecks(null);
     setError(null);
+    setMoreError(null);
     exploreDecks({ search: search || undefined, subject: subject || undefined, tag: tag || undefined })
       .then((r) => {
         if (id !== requestId.current) return;
@@ -258,12 +260,15 @@ export function ExplorePage() {
   const loadMore = async () => {
     if (!next) return;
     setLoadingMore(true);
+    setMoreError(null);
+    const id = requestId.current;
     try {
       const r = await exploreDecks({ search: search || undefined, subject: subject || undefined, tag: tag || undefined }, next);
+      if (id !== requestId.current) return; // the filters changed while loading
       setDecks((d) => [...(d ?? []), ...filterLocal(r.decks)]);
       setNext(r.next);
     } catch (e) {
-      setError(exploreErrorMessage(e));
+      if (id === requestId.current) setMoreError(exploreErrorMessage(e));
     } finally {
       setLoadingMore(false);
     }
@@ -359,7 +364,7 @@ export function ExplorePage() {
           />
         ) : decks === null ? (
           <GridSkeleton />
-        ) : decks.length === 0 ? (
+        ) : decks.length === 0 && !next ? (
           <EmptyState
             icon={<Search className="h-5 w-5" />}
             title={filtering ? 'No decks match' : 'No public decks yet'}
@@ -373,9 +378,15 @@ export function ExplorePage() {
               ))}
             </ul>
             {next && (
-              <div className="mt-5 flex justify-center">
+              <div className="mt-5 flex flex-col items-center gap-2 text-center">
+                {!decks.length && <p className="text-sm text-muted">No matches in this batch yet. Load more to keep looking.</p>}
+                {moreError && (
+                  <p className="text-sm text-danger" role="alert">
+                    {moreError}
+                  </p>
+                )}
                 <Button variant="outline" loading={loadingMore} onClick={loadMore}>
-                  Load more
+                  {moreError ? 'Try again' : 'Load more'}
                 </Button>
               </div>
             )}

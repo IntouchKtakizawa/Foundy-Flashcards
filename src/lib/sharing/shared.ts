@@ -69,6 +69,17 @@ export function shareUrl(slug: string, base?: string): string {
   return `${origin.replace(/\/?$/, '/')}#/deck/${slug}`;
 }
 
+/**
+ * The writes needed to apply a sharing choice, in order. Access is always
+ * narrowed before any content is uploaded, and going private uploads nothing.
+ */
+export function sharingSteps(current: ShareVisibility | null, next: ShareVisibility): Array<'setVisibility' | 'publish'> {
+  if (current === null) return ['publish'];
+  if (next === 'private') return ['setVisibility'];
+  const narrowing = current === 'public' && next === 'unlisted';
+  return narrowing ? ['setVisibility', 'publish'] : ['publish'];
+}
+
 /* --------------------------------- search --------------------------------- */
 
 const STOP_WORDS = new Set(['a', 'an', 'and', 'the', 'of', 'to', 'in', 'for', 'on', 'with', 'by', 'at', 'from', 'deck', 'cards', 'flashcards']);

@@ -38,6 +38,22 @@ export function observeLm(lm: number): void {
   if (Number.isFinite(lm) && lm > lastLm) lastLm = lm;
 }
 
+/** Times already stored on a record (possibly from a faster clock) must be outranked by the next change. */
+function observeRecord(obj: Record<string, unknown> | undefined): void {
+  observeLm(obj?._lm as number);
+  observeLm(obj?._lmP as number);
+}
+
+/** The newest time produced or observed, so it can be remembered across reloads. */
+export function latestLm(): number {
+  return lastLm;
+}
+
+/** Forget what this session has seen, as a page reload does (tests). */
+export function resetClock(): void {
+  lastLm = 0;
+}
+
 /* --------------------------- system transactions -------------------------- */
 
 const systemTxs = new WeakSet<object>();
@@ -197,6 +213,7 @@ export function installChangeTracking(db: TrackableDb): void {
       // Dexie may report unchanged fields (e.g. multi-entry index arrays), so diff for real.
       const bits = dirtyBitsFor(tableName, changedKeys(mods, obj));
       if (!bits) return undefined;
+      observeRecord(obj);
       const lm = nextLm();
       const extra: Record<string, unknown> = { _dirty: ((obj._dirty as number) | 0) | bits };
       if (bits & DIRTY_MAIN) extra._lm = lm;
@@ -208,6 +225,7 @@ export function installChangeTracking(db: TrackableDb): void {
 
     table.hook('deleting', function (key, obj: Record<string, unknown> | undefined, trans) {
       if (isSystem(trans)) return;
+      observeRecord(obj);
       const t: Tombstone = { table: tableName, id: String(key), deletedAt: nextLm() };
       if (tableName === 'reviews' && obj && typeof obj.reviewedAt === 'number') t.reviewedAt = obj.reviewedAt;
       queueTombstone(db, trans, t);

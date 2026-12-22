@@ -20,7 +20,8 @@ import {
   type QuerySnapshot,
 } from 'firebase/firestore';
 import type { CollectionName, PullResult, PushResult, RemoteRecord, RemoteStore } from '@/sync/types';
-import { IMAGE_REF_PREFIX, ImageStore, MAX_INLINE_IMAGE_CHARS } from './images';
+import { MAX_INLINE_IMAGE_CHARS } from './config';
+import { IMAGE_REF_PREFIX, ImageStore } from './images';
 
 /**
  * Firestore layout (all private to the signed-in user, see firestore.rules):
@@ -62,6 +63,11 @@ export class FirestoreRemote implements RemoteStore {
 
   private col(name: CollectionName | 'reviewDays'): CollectionReference<DocumentData> {
     return collection(this.fs, 'users', this.uid, name);
+  }
+
+  /** Without Storage, a large image never leaves the device that added it. */
+  keepsLocalOnly(value: unknown): boolean {
+    return !this.images && typeof value === 'string' && value.startsWith('data:') && value.length > MAX_INLINE_IMAGE_CHARS;
   }
 
   /* ------------------------------- encoding -------------------------------- */

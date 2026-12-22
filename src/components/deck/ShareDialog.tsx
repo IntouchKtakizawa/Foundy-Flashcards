@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, Check, Copy, Globe, Link2, Lock, Share2, Trash2 } from 'lucide-react';
 import { useAuth } from '@/state/auth';
 import { useToast } from '@/state/toast';
-import { updateDeck } from '@/db/repo';
-import { SUBJECTS, VISIBILITY_LABELS, checkPublishable, shareUrl } from '@/lib/sharing/shared';
+import { db } from '@/db/database';
+import { STORAGE_ENABLED } from '@/cloud/config';
+import { SUBJECTS, VISIBILITY_LABELS, checkPublishable, sharingSteps, shareUrl } from '@/lib/sharing/shared';
 import { cn, formatRelative } from '@/lib/utils';
 import type { Deck, DeckShare, Flashcard, ShareVisibility } from '@/types';
 import { Button } from '@/components/ui/Button';
@@ -43,6 +44,11 @@ function useOnline() {
   return online;
 }
 
+/** Writes only the sharing settings: a new link must not make the deck look edited since publishing. */
+async function saveShare(deckId: string, share: DeckShare | null): Promise<void> {
+  await db.decks.update(deckId, { share });
+}
+
 /**
  * Share a deck: choose who can open it, then copy the link.
  * Publishing copies card content only; study progress always stays private.
@@ -68,13 +74,12 @@ export function ShareDialog({ open, onClose, deck, cards }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const authorName = profile?.publicName || user?.displayName || 'A student';
   const url = share ? shareUrl(share.slug) : null;
   const check = useMemo(() => checkPublishable({ title: deck.name, description: deck.description, tags: deck.tags, cards }, visibility), [deck, cards, visibility]);
   const contentChanged = !share?.publishedAt || deck.updatedAt > share.publishedAt || cards.some((c) => c.updatedAt > (share.publishedAt ?? 0));
-  const subjectChanged = !!share && share.subject !== subject;
-  const visibilityOnly = !!share && !contentChanged && !subjectChanged;
-  const unchanged = visibilityOnly && share!.visibility === visibility;
+  // Deleting a card leaves no timestamp behind, so republishing a shared deck is always allowed.
+  const unchanged = visibility === 'private' && share?.visibility === 'private';
+  const localImagesOnly = !STORAGE_ENABLED && cards.some((c) => c.questionImage?.startsWith('data:') || c.answerImage?.startsWith('data:'));
 
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
@@ -91,14 +96,25 @@ export function ShareDialog({ open, onClose, deck, cards }: Props) {
     run('Saving…', async () => {
       if (!user) return;
       const svc = await import('@/cloud/sharingService');
-      let next: DeckShare;
-      if (visibilityOnly) {
-        await svc.setVisibility(share!.slug, visibility);
-        next = { ...share!, visibility };
-      } else {
-        next = await svc.publishDeck({ uid: user.uid, authorName, deck, cards, visibility, subject, onProgress: (m) => setBusy(m) });
+      let next = share;
+      for (const step of sharingSteps(share?.visibility ?? null, visibility)) {
+        if (step === 'setVisibility') {
+          await svc.setVisibility(share!.slug, visibility);
+          next = { ...share!, visibility };
+        } else {
+          // Never fall back to the Google account name: the author chose a public one.
+          const authorName =
+            profile?.publicName ||
+            (await import('@/cloud/authService')
+              .then((a) => a.ensureProfile(user))
+              .then((p) => p.publicName)
+              .catch(() => {
+                throw new Error('Your public name could not be loaded, so nothing was published. Check your connection and try again.');
+              }));
+          next = await svc.publishDeck({ uid: user.uid, authorName, deck, cards, visibility, subject, onProgress: (m) => setBusy(m) });
+        }
+        await saveShare(deck.id, next);
       }
-      await updateDeck(deck.id, { share: next });
       toast.success(share ? 'Sharing updated' : 'Link created', visibility === 'private' ? 'Only you can open it.' : 'Copy the link and send it to your classmates.');
     });
 
@@ -107,7 +123,7 @@ export function ShareDialog({ open, onClose, deck, cards }: Props) {
       if (!share) return;
       const svc = await import('@/cloud/sharingService');
       await svc.setVisibility(share.slug, 'private');
-      await updateDeck(deck.id, { share: { ...share, visibility: 'private' } });
+      await saveShare(deck.id, { ...share, visibility: 'private' });
       setVisibility('private');
       toast.success('Sharing stopped', 'The link no longer works for other people.');
     });
@@ -117,7 +133,7 @@ export function ShareDialog({ open, onClose, deck, cards }: Props) {
       if (!share) return;
       const svc = await import('@/cloud/sharingService');
       await svc.deleteSharedDeck(share.slug);
-      await updateDeck(deck.id, { share: null });
+      await saveShare(deck.id, null);
       setConfirmDelete(false);
       toast.success('Shared copy deleted', 'Your own deck is unchanged.');
     });
@@ -190,28 +206,26 @@ export function ShareDialog({ open, onClose, deck, cards }: Props) {
 
         <fieldset>
           <legend className="field-label">Who can open it</legend>
-          <div className="grid gap-2" role="radiogroup">
+          <div className="grid gap-2">
             {VIS_ORDER.map((v) => {
               const Icon = VIS_ICONS[v];
               const active = visibility === v;
               return (
-                <button
+                <label
                   key={v}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => setVisibility(v)}
                   className={cn(
-                    'flex items-start gap-3 rounded-xl border p-3 text-left transition-colors coarse:min-h-11',
+                    'flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors focus-within:ring-2 focus-within:ring-accent coarse:min-h-11',
                     active ? 'border-accent bg-accent-soft' : 'border-border bg-surface hover:bg-subtle',
                   )}
                 >
+                  <input type="radio" name="share-visibility" value={v} checked={active} onChange={() => setVisibility(v)} className="sr-only" />
                   <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', active ? 'text-accent' : 'text-muted')} aria-hidden />
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{VISIBILITY_LABELS[v].label}</span>
                     <span className="block text-xs text-muted">{VISIBILITY_LABELS[v].description}</span>
                   </span>
-                </button>
+                  <Check className={cn('mt-0.5 h-4 w-4 shrink-0 text-accent', !active && 'invisible')} aria-hidden />
+                </label>
               );
             })}
           </div>
@@ -228,7 +242,7 @@ export function ShareDialog({ open, onClose, deck, cards }: Props) {
         {share?.publishedAt && contentChanged && (
           <p className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-            Shared copy is out of date — last published {formatRelative(share.publishedAt)}. Save to update it.
+            The deck changed after it was last published ({formatRelative(share.publishedAt)}). {visibility === 'private' ? 'Share it again to update the copy.' : 'Save to update the shared copy.'}
           </p>
         )}
         {check.errors.length > 0 && (
@@ -249,12 +263,13 @@ export function ShareDialog({ open, onClose, deck, cards }: Props) {
         <div className="space-y-1 text-xs text-muted">
           <p>People who open the link can view, study and save their own copy. They can’t change your deck, and your study progress is never shared.</p>
           <p>
-            Shown as made by <span className="font-medium text-fg">{authorName}</span>. Change your public name in{' '}
+            Shown as made by <span className="font-medium text-fg">{profile?.publicName ?? 'your public name'}</span>. Change it in{' '}
             <Link to="/settings#account" onClick={onClose} className="text-accent hover:underline">
               Settings → Account
             </Link>
             .
           </p>
+          {localImagesOnly && <p>Images stay on this device and are not included in the shared copy.</p>}
           {!online && <p className="font-medium text-warning">You’re offline. Connect to the internet to change sharing.</p>}
         </div>
 
@@ -280,7 +295,7 @@ export function ShareDialog({ open, onClose, deck, cards }: Props) {
           Close
         </Button>
         <Button loading={!!busy} disabled={!online || !!busy || check.errors.length > 0 || unchanged} onClick={save}>
-          {busy ?? (share ? (visibilityOnly ? 'Save' : 'Save & update shared copy') : 'Create link')}
+          {busy ?? (!share ? 'Create link' : visibility === 'private' ? 'Save' : 'Save & update shared copy')}
         </Button>
       </>
     );
