@@ -60,7 +60,11 @@ Key guarantees that follow from these rules:
 - **Malformed blocks are isolated.** Each block is closed independently, so an error affects only that block. A document with 100 cards and 7 broken ones yields 93 valid cards and 7 reported ones.
 - **Nothing is silently discarded.** Every line ends up in a card or in an `unrecognised-content` issue, and the raw source of every block is kept for "Copy skipped content" and the error report.
 
-Field values are tidied: trailing whitespace is trimmed per line, leading/trailing blank lines are removed, and runs of blank lines collapse to a single blank line (paragraphs are preserved). Indentation inside a field is kept so code blocks survive.
+A later line inside a field that looks like a marker can be written `\ANSWER: …`; the backslash is removed on import. The TXT exporter adds it automatically.
+
+Emphasis is only stripped when it belongs to the marker (`**Question:** text`); `ANSWER: **bold**` keeps its formatting.
+
+Field values are tidied (blank lines inside fenced code blocks are kept): trailing whitespace is trimmed per line, leading/trailing blank lines are removed, and runs of blank lines collapse to a single blank line (paragraphs are preserved). Indentation inside a field is kept so code blocks survive.
 
 ## Validation (`validate.ts`)
 
@@ -81,6 +85,16 @@ Cards that pass are `valid`. Duplicates are detected with a normalised key (Unic
 - cards already in the chosen destination deck → `duplicate` with `duplicateOf: "existing"`.
 
 Duplicates are not selected by default but can be imported deliberately. The parser never judges factual correctness.
+
+## Export round-trip
+
+| Format | Keeps | Does not keep |
+| --- | --- | --- |
+| TXT | question, answer, hint, explanation, tags, aliases | images, study progress |
+| CSV | the same fields (a literal `\|` or `;` inside an alias is written `\\|`, `\\;`) | images, study progress |
+| Foundy JSON via Import | the same fields plus images | study progress (use Settings → Restore backup) |
+
+Importing only ever adds cards. Before saving, the destination deck is read again inside the same transaction and cards that became duplicates since the preview are skipped, unless they were shown as duplicates and ticked deliberately.
 
 ## Limits and safety
 

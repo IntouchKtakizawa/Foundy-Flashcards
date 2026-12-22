@@ -18,6 +18,7 @@ export async function exportDeck(deckId: string, format: DeckExportFormat): Prom
     return;
   }
   const cards = await db.cards.where('deckId').equals(deckId).sortBy('position');
+  if (!cards.length) throw new Error('This deck has no cards to export.');
   if (format === 'csv') downloadText(toCsv(cards), `${name}.csv`, 'text/csv;charset=utf-8');
   else downloadText(toQuickImportText(cards), `${name}.txt`);
 }

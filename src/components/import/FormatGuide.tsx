@@ -43,7 +43,8 @@ TAGS: Biology, Cells`}
         </pre>
         <ul className="mt-3 space-y-1 text-xs text-muted">
           <li>• Markers are case-insensitive; <code className="font-mono">Q:</code> / <code className="font-mono">A:</code> also work.</li>
-          <li>• Questions and answers can span several lines.</li>
+          <li>• Questions and answers can span several lines, including blank lines.</li>
+          <li>• To keep a line such as <code className="font-mono">Answer: …</code> as text, start it with a backslash.</li>
           <li>• Optional: HINT, EXPLANATION, TAGS, ALIASES (accepted answers, separated by |).</li>
           <li>• Markdown and maths such as <code className="font-mono">$F = ma$</code> are kept.</li>
         </ul>

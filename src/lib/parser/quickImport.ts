@@ -1,5 +1,6 @@
 import { parseTags, uid } from '@/lib/utils';
 import type { ImportFormat } from '@/types';
+import { joinAliases, splitAliases } from './aliases';
 import { computeStats, revalidate } from './validate';
 import {
   MAX_CARDS_PER_IMPORT,
@@ -45,7 +46,7 @@ const SHORT_MARKERS: Record<string, Field> = { q: 'question', a: 'answer' };
 // optional number ("Question 3"), optional emphasis, then ":" (ASCII or
 // full-width) with any surrounding spaces.
 const MARKER_RE =
-  /^\s*(?:(?:\d{1,4}[.)]|[-*•>]|#{1,6})\s+)?(?:\*\*|__|\*|_)?\s*([A-Za-z]+)(?:\s*#?\d{1,4})?\s*(?:\*\*|__|\*|_)?\s*[:：]\s*(?:\*\*|__|\*|_)?\s?(.*)$/;
+  /^\s*(?:(?:\d{1,4}[.)]|[-*•>]|#{1,6})\s+)?(\*\*|__|\*|_)?\s*([A-Za-z]+)(?:\s*#?\d{1,4})?\s*(\*\*|__|\*|_)?\s*[:：](.*)$/;
 
 interface MarkerMatch {
   field: Field;
@@ -55,12 +56,39 @@ interface MarkerMatch {
 export function matchMarker(line: string, allowShort: boolean): MarkerMatch | null {
   const m = MARKER_RE.exec(line);
   if (!m) return null;
-  const word = m[1].toLowerCase();
+  const [, open, rawWord, close, after] = m;
+  const word = rawWord.toLowerCase();
   const field = LONG_MARKERS[word] ?? (allowShort ? SHORT_MARKERS[word] : undefined);
   if (!field) return null;
-  // Strip a closing emphasis marker directly after the colon ("**Q:** text").
-  const rest = m[2].replace(/^(?:\*\*|__)\s?/, '');
+  let rest = after.trim();
+  // Only remove emphasis that belongs to the marker itself ("**Q:** text" or
+  // "**Q: text**"). Emphasis that starts the content ("ANSWER: **bold**") stays.
+  if (open && !close) {
+    if (rest.startsWith(open)) rest = rest.slice(open.length).trimStart();
+    else if (rest.endsWith(open) && rest.indexOf(open) === rest.length - open.length) rest = rest.slice(0, -open.length);
+  }
   return { field, rest };
+}
+
+/**
+ * A content line that looks like a marker is written as "\ANSWER: …" so it
+ * survives export → import. The leading backslash is removed again here.
+ */
+function unescapeLine(line: string): string {
+  const m = /^(\s*)\\(\\*)(.*)$/.exec(line);
+  return m && matchMarker(m[3], true) ? m[1] + m[2] + m[3] : line;
+}
+
+function escapeValue(value: string): string {
+  return value
+    .split('\n')
+    .map((line, i) => {
+      // The first line follows the marker on the same line, so it is never ambiguous.
+      if (i === 0) return line;
+      const m = /^(\s*)(\\*)(.*)$/.exec(line)!;
+      return matchMarker(m[3], true) ? `${m[1]}\\${m[2]}${m[3]}` : line;
+    })
+    .join('\n');
 }
 
 /** Normalise line endings, strip BOM and zero-width characters at line starts. */
@@ -77,10 +105,12 @@ export function normaliseText(input: string): string {
 export function tidyMultiline(lines: string[]): string {
   const out: string[] = [];
   let blank = false;
+  let fenced = false;
   for (const l of lines) {
     const line = l.replace(/\s+$/, '');
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
     if (!line.trim()) {
-      if (out.length && !blank) out.push('');
+      if (out.length && (!blank || fenced)) out.push('');
       blank = true;
     } else {
       out.push(line);
@@ -221,7 +251,7 @@ export function parseQuickImport(
 
     if (current) {
       // Continuation line (or blank line) of the active field.
-      if (current.active) current.fields[current.active]!.push(line);
+      if (current.active) current.fields[current.active]!.push(unescapeLine(line));
       current.rawLines.push(line);
       if (line.trim()) current.endLine = lineNo;
     } else {
@@ -272,13 +302,7 @@ function blockToCard(b: Block, index: number): ParsedCard {
     hint: get('hint'),
     explanation: get('explanation'),
     tags: b.fields.tags ? parseTags(b.fields.tags.join(',')) : [],
-    aliases: b.fields.aliases
-      ? b.fields.aliases
-          .join('|')
-          .split(/[|;]/)
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : [],
+    aliases: b.fields.aliases ? splitAliases(b.fields.aliases.join('|')) : [],
     location: lineLabel(b.startLine, b.endLine),
     startLine: b.startLine,
     endLine: b.endLine,
@@ -292,16 +316,17 @@ function blockToCard(b: Block, index: number): ParsedCard {
   };
 }
 
-/** Serialise cards back into QuickImport text (used for TXT export). */
+/** Serialise cards back into QuickImport text (used for TXT export). Images are not included. */
 export function toQuickImportText(
-  cards: Array<{ question: string; answer: string; hint?: string; explanation?: string; tags?: string[] }>,
+  cards: Array<{ question: string; answer: string; hint?: string; explanation?: string; tags?: string[]; aliases?: string[] }>,
 ): string {
   return cards
     .map((c) => {
-      const parts = [`QUESTION: ${c.question}`, `ANSWER: ${c.answer}`];
-      if (c.hint) parts.push(`HINT: ${c.hint}`);
-      if (c.explanation) parts.push(`EXPLANATION: ${c.explanation}`);
+      const parts = [`QUESTION: ${escapeValue(c.question)}`, `ANSWER: ${escapeValue(c.answer)}`];
+      if (c.hint) parts.push(`HINT: ${escapeValue(c.hint)}`);
+      if (c.explanation) parts.push(`EXPLANATION: ${escapeValue(c.explanation)}`);
       if (c.tags?.length) parts.push(`TAGS: ${c.tags.join(', ')}`);
+      if (c.aliases?.length) parts.push(`ALIASES: ${joinAliases(c.aliases)}`);
       return parts.join('\n');
     })
     .join('\n\n')

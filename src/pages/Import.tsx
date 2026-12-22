@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { AlertTriangle, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ClipboardCopy, CopyX, FileDown, FileUp, Info, Layers, Loader2, ShieldCheck, Upload } from 'lucide-react';
 import { db } from '@/db/database';
 import { bulkAddCards, createDeck, recordImport } from '@/db/repo';
@@ -8,7 +9,7 @@ import { useToast } from '@/state/toast';
 import { usePreferences } from '@/state/preferences';
 import { parseQuickImport } from '@/lib/parser/quickImport';
 import { ACCEPT_ATTR, importFile } from '@/lib/parser/extractors';
-import { computeStats, duplicateKey, revalidate } from '@/lib/parser/validate';
+import { cardsToWrite, computeStats, duplicateKey, revalidate } from '@/lib/parser/validate';
 import type { DocumentIssue, ParseResult, ParsedCard } from '@/lib/parser/types';
 import { studyHref } from '@/lib/study/links';
 import { cn, copyText, downloadText, plural } from '@/lib/utils';
@@ -22,6 +23,12 @@ import { ReviewCardRow, type CardEdit } from '@/components/import/ReviewCardRow'
 type Step = 'source' | 'review' | 'done';
 type Filter = 'all' | 'valid' | 'invalid' | 'duplicate';
 const PAGE = 100;
+const NO_KEYS: Set<string> = new Set();
+
+async function deckKeys(deckId: string): Promise<Set<string>> {
+  const cards = await db.cards.where('deckId').equals(deckId).toArray();
+  return new Set(cards.map((c) => duplicateKey(c.question, c.answer)));
+}
 
 interface DoneSummary {
   deckId: string;
@@ -52,11 +59,11 @@ export function ImportPage() {
   const [deckId, setDeckId] = useState(params.get('deck') ?? '');
   const [newDeckName, setNewDeckName] = useState('');
   const [deckError, setDeckError] = useState<string | null>(null);
-  const [existingKeys, setExistingKeys] = useState<Set<string>>(new Set());
   const [importing, setImporting] = useState(false);
   const [done, setDone] = useState<DoneSummary | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const busy = useRef(false);
 
   const activeDecks = useMemo(() => (decks ?? []).filter((d) => !d.archived || d.id === deckId).sort((a, b) => a.name.localeCompare(b.name)), [decks, deckId]);
 
@@ -64,21 +71,25 @@ export function ImportPage() {
     if (params.get('deck')) setTarget('existing');
   }, [params]);
 
-  // Duplicate detection against the chosen destination deck.
+  // Duplicate detection against the chosen destination deck (live, so sync and other tabs are seen).
+  const destination = target === 'existing' ? deckId : '';
+  const lookup = useLiveQuery(async () => {
+    if (!destination) return null;
+    try {
+      return { deckId: destination, keys: await deckKeys(destination), failed: false };
+    } catch {
+      return { deckId: destination, keys: NO_KEYS, failed: true };
+    }
+  }, [destination]);
+  const current = lookup?.deckId === destination ? lookup : null;
+  const existingKeys = current?.keys ?? NO_KEYS;
+  const checkingDeck = !!destination && !current;
+  const checkFailed = !!current?.failed;
+
+  // A ?deck= link can point at a deck that no longer exists.
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      if (target !== 'existing' || !deckId) {
-        setExistingKeys(new Set());
-        return;
-      }
-      const deckCards = await db.cards.where('deckId').equals(deckId).toArray();
-      if (!cancelled) setExistingKeys(new Set(deckCards.map((c) => duplicateKey(c.question, c.answer))));
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [target, deckId]);
+    if (decks && deckId && !decks.some((d) => d.id === deckId)) setDeckId('');
+  }, [decks, deckId]);
 
   // Re-run validation whenever the destination changes, keeping user selection sensible.
   useEffect(() => {
@@ -103,7 +114,7 @@ export function ImportPage() {
     setResult(r);
     setCards(validated);
     setSelected(new Set(validated.filter((c) => c.status === 'valid').map((c) => c.id)));
-    setFilter(validated.some((c) => c.status === 'invalid') ? 'all' : 'all');
+    setFilter('all');
     setLimit(PAGE);
     if (!params.get('deck')) {
       const suggested = r.suggestedDeckName ?? (r.source !== 'Pasted text' ? r.source.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') : '');
@@ -116,8 +127,13 @@ export function ImportPage() {
     setProcessing(true);
     // Yield a frame so the spinner renders for very large pastes.
     setTimeout(() => {
-      loadResult(parseQuickImport(text, { source: 'Pasted text', format: 'text' }));
-      setProcessing(false);
+      try {
+        loadResult(parseQuickImport(text, { source: 'Pasted text', format: 'text' }));
+      } catch (e) {
+        toast.error('Could not read that text', (e as Error).message);
+      } finally {
+        setProcessing(false);
+      }
     }, 10);
   };
 
@@ -138,37 +154,24 @@ export function ImportPage() {
   const blockingIssue = result && result.cards.length === 0 ? docIssues.find((i) => i.severity === 'error') : undefined;
 
   const applyEdit = (id: string, edit: CardEdit) => {
-    setCards((prev) => {
-      const next = revalidate(
-        prev.map((c) =>
-          c.id === id
-            ? {
-                ...c,
-                ...edit,
-                // The user has now explicitly provided both fields, so structural
-                // problems (e.g. a missing QUESTION marker) are resolved.
-                errors: [],
-                hasQuestionField: true,
-                hasAnswerField: true,
-              }
-            : c,
-        ),
-        existingKeys,
-      );
-      const edited = next.find((c) => c.id === id);
-      setSelected((s) => {
-        const n = new Set(s);
-        if (edited?.status === 'valid') n.add(id);
-        else n.delete(id);
-        return n;
-      });
-      if (edited) {
-        if (edited.status === 'valid') toast.success(`Card #${edited.index} is valid now`);
-        else if (edited.status === 'duplicate') toast.info(`Card #${edited.index} duplicates another card`, 'Select it to import it anyway.');
-        else toast.error(`Card #${edited.index} still needs fixing`, edited.errors.map((e) => e.message).join(' '));
-      }
-      return next;
+    // The user has now explicitly provided both fields, so structural
+    // problems (e.g. a missing QUESTION marker) are resolved.
+    const next = revalidate(
+      cards.map((c) => (c.id === id ? { ...c, ...edit, errors: [], hasQuestionField: true, hasAnswerField: true } : c)),
+      existingKeys,
+    );
+    const edited = next.find((c) => c.id === id);
+    setCards(next);
+    setSelected((s) => {
+      const n = new Set(s);
+      if (edited?.status === 'valid') n.add(id);
+      else n.delete(id);
+      return n;
     });
+    if (!edited) return;
+    if (edited.status === 'valid') toast.success(`Card #${edited.index} is valid now`);
+    else if (edited.status === 'duplicate') toast.info(`Card #${edited.index} duplicates another card`, 'Select it to import it anyway.');
+    else toast.error(`Card #${edited.index} still needs fixing`, edited.errors.map((e) => e.message).join(' '));
   };
 
   const removeCard = (id: string) => {
@@ -179,6 +182,11 @@ export function ImportPage() {
       return n;
     });
   };
+
+  // A filter whose last card was fixed or removed would otherwise show an empty list with no way back.
+  useEffect(() => {
+    if (filter !== 'all' && !cards.some((c) => c.status === filter)) setFilter('all');
+  }, [cards, filter]);
 
   const skippedContent = () => {
     const parts: string[] = [];
@@ -229,37 +237,42 @@ export function ImportPage() {
       toast.error('Nothing to import', onlySelected ? 'Select at least one valid card.' : 'There are no valid cards yet.');
       return;
     }
-    let destId = deckId;
-    let destName = decks?.find((d) => d.id === deckId)?.name ?? '';
-    if (target === 'new') {
-      if (!newDeckName.trim()) {
-        setDeckError('Name the new deck.');
-        document.getElementById('new-deck-name')?.focus();
-        return;
-      }
-    } else if (!deckId) {
+    if (checkingDeck || checkFailed) return;
+    if (target === 'new' && !newDeckName.trim()) {
+      setDeckError('Name the new deck.');
+      document.getElementById('new-deck-name')?.focus();
+      return;
+    }
+    if (target === 'existing' && !deckId) {
       setDeckError('Choose a deck.');
       return;
     }
+    if (busy.current) return;
+    busy.current = true;
     setImporting(true);
     try {
-      if (target === 'new') {
-        const deck = await createDeck({ name: newDeckName.trim(), description: result?.suggestedDeckDescription ?? '', tags: [] });
-        destId = deck.id;
-        destName = deck.name;
-      }
-      const n = await bulkAddCards(
-        destId,
-        toImport.map((c) => ({ question: c.question, answer: c.answer, hint: c.hint, explanation: c.explanation, tags: c.tags, aliases: c.aliases })),
-      );
-      const skipped = cards.length - n;
-      await recordImport({ source: result?.source ?? 'Pasted text', format: result?.format ?? 'text', deckId: destId, imported: n, skipped });
-      setDone({ deckId: destId, deckName: destName, imported: n, skipped, source: result?.source ?? 'Pasted text' });
+      // One transaction: a failure leaves no empty deck and no partial import.
+      const saved = await db.transaction('rw', db.cards, db.decks, async () => {
+        const deck = target === 'new' ? await createDeck({ name: newDeckName.trim(), description: result?.suggestedDeckDescription ?? '', tags: [] }) : await db.decks.get(deckId);
+        if (!deck) throw new Error('That deck no longer exists. Choose another one.');
+        const fresh = target === 'new' ? toImport : cardsToWrite(toImport, await deckKeys(deck.id));
+        const imported = await bulkAddCards(
+          deck.id,
+          fresh.map((c) => ({ question: c.question, answer: c.answer, hint: c.hint, explanation: c.explanation, tags: c.tags, aliases: c.aliases, questionImage: c.questionImage, answerImage: c.answerImage })),
+        );
+        return { deckId: deck.id, deckName: deck.name, imported };
+      });
+      const source = result?.source ?? 'Pasted text';
+      const skipped = cards.length - saved.imported;
+      // The cards are saved; a failed history entry must not invite a second import.
+      await recordImport({ source, format: result?.format ?? 'text', deckId: saved.deckId, imported: saved.imported, skipped }).catch(() => undefined);
+      setDone({ ...saved, skipped, source });
       setStep('done');
-      toast.success(`Imported ${plural(n, 'card')}`, `Added to “${destName}”.`);
+      toast.success(`Imported ${plural(saved.imported, 'card')}`, `Added to “${saved.deckName}”.`);
     } catch (e) {
       toast.error('Import failed', (e as Error).message);
     } finally {
+      busy.current = false;
       setImporting(false);
     }
   };
@@ -397,7 +410,7 @@ export function ImportPage() {
                 <ol className="divide-y divide-border">
                   {filtered.slice(0, limit).map((c) => (
                     <ReviewCardRow
-                      key={c.id + c.status + c.question.length + c.answer.length}
+                      key={c.id}
                       card={c}
                       selected={selected.has(c.id)}
                       duplicateOfIndex={c.duplicateOf && c.duplicateOf !== 'existing' ? indexById.get(c.duplicateOf) ?? null : null}
@@ -445,6 +458,8 @@ export function ImportPage() {
               />
               {target === 'new' ? (
                 <Input id="new-deck-name" label="Deck name" value={newDeckName} error={deckError} placeholder="e.g. Biology — Cells" onChange={(e) => { setNewDeckName(e.target.value); setDeckError(null); }} />
+              ) : !decks ? (
+                <p className="text-sm text-muted" role="status">Loading your decks…</p>
               ) : activeDecks.length ? (
                 <Select label="Deck" value={deckId} onChange={(e) => { setDeckId(e.target.value); setDeckError(null); }}>
                   <option value="">Choose a deck…</option>
@@ -462,8 +477,10 @@ export function ImportPage() {
                   {deckError}
                 </p>
               )}
-              {target === 'existing' && deckId && existingKeys.size > 0 && <p className="text-xs text-muted">Cards already in this deck show as duplicates.</p>}
-              <Button className="w-full" size="lg" loading={importing} disabled={!selectedCount} onClick={() => doImport(true)}>
+              {checkingDeck && <p className="text-xs text-muted" role="status">Checking this deck for duplicates…</p>}
+              {checkFailed && <p role="alert" className="text-xs font-medium text-danger">Couldn’t read this deck to check for duplicates. Reload the page or choose a new deck.</p>}
+              {destination && !checkingDeck && !checkFailed && <p className="text-xs text-muted">Existing cards are never changed. Matches are marked as duplicates and left unticked.</p>}
+              <Button className="w-full" size="lg" loading={importing || checkingDeck} disabled={!selectedCount || checkFailed} onClick={() => doImport(true)}>
                 Add {plural(selectedCount, 'card')}
               </Button>
               <Button className="w-full" variant="ghost" onClick={() => setConfirmCancel(true)}>
@@ -473,7 +490,7 @@ export function ImportPage() {
 
             <Disclosure summary="More options" hint="Import every valid card, remove duplicates, error report">
               <div className="-mx-2 space-y-1">
-                <Button variant="ghost" size="sm" className="w-full justify-start" icon={<CheckCircle2 className="h-4 w-4" />} disabled={!stats.valid || importing} onClick={() => doImport(false)}>
+                <Button variant="ghost" size="sm" className="w-full justify-start" icon={<CheckCircle2 className="h-4 w-4" />} disabled={!stats.valid || importing || checkingDeck || checkFailed} onClick={() => doImport(false)}>
                   Import all {stats.valid} valid cards
                 </Button>
                 {stats.duplicates > 0 && (
